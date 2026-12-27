@@ -1,6 +1,6 @@
 # Humpback and shoal
 
-**[Ver en vivo](https://ingalejandrodcb.github.io/humpback/)**
+**Pruébalo:** [descarga el ZIP](https://github.com/IngAlejandrodcb/humpback/archive/refs/heads/main.zip), descomprímelo y abre `index.html` en tu navegador. No hay que instalar nada.
 
 ![Una ballena jorobada cruza un gran banco de peces plateados](preview.jpg)
 
