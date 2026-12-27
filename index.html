@@ -1,0 +1,2909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Humpback and shoal</title>
+<meta name="claude:search" content="An underwater film rendered live in the browser with Three.js: a humpback whale swims through a huge shoal of silver fish in open blue water. Sun shafts, caustics, marine snow and a looping sequence of documentary camera shots. Drag to look around the whale or the shoal, use the arrow keys to change shot and Space to pause.">
+<meta name="description" content="A humpback whale swims through tens of thousands of simulated fish. Rendered live in your browser with Three.js: no 3D models, no photos, only code.">
+<link rel="canonical" href="https://ingalejandrodcb.github.io/humpback/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://ingalejandrodcb.github.io/humpback/">
+<meta property="og:title" content="Humpback and shoal">
+<meta property="og:description" content="A humpback whale swims through tens of thousands of simulated fish. Rendered live in your browser with Three.js: no 3D models, no photos, only code.">
+<meta property="og:image" content="https://ingalejandrodcb.github.io/humpback/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A humpback whale swimming through an opening in a large shoal of silver fish">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<style>
+  :root { color-scheme: dark; --type: "Gill Sans Nova", "Gill Sans", "Gill Sans MT", "Avenir Next", Optima, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { color: #eef4f7; font: 400 16px/1.4 var(--type); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+  #film { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: none; }
+  .awake #film { cursor: grab; }  .awake #film:active { cursor: grabbing; }
+
+  /* Lower third */
+  #species { position: fixed; left: max(6vw, 24px); bottom: max(15vh, 96px); opacity: 0; pointer-events: none; text-shadow: 0 0 24px rgb(0 20 40 / .55), 0 1px 2px rgb(0 20 40 / .35); }
+  #species strong { display: block; font-weight: 400; font-size: clamp(24px, 2.7vw, 44px); line-height: 1.15; letter-spacing: .005em; }
+  #species em { display: block; font-size: clamp(15px, 1.35vw, 22px); color: #d5e3ea; }
+
+  /* Hint and buttons: present when the viewer is, gone when watching */
+  .chrome { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); opacity: 0; transition: opacity 1.4s; }
+  .awake .chrome, .chrome:focus-within { opacity: 1; transition-duration: .35s; }
+  #hint { left: max(6vw, 24px); height: 44px; display: flex; align-items: center; gap: 1.6em; font-size: 15px; color: #d5e3ea; pointer-events: none; text-shadow: 0 0 12px rgb(0 20 40 / .7); }
+  #controls { right: max(6vw - 12px, 12px); display: flex; gap: 4px; }
+  #controls button { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; pointer-events: none; }
+  .awake #controls button, #controls:focus-within button { pointer-events: auto; }
+  #controls button:hover { background: rgb(220 240 255 / .14); }
+  #controls button:focus-visible { outline: 2px solid #eef4f7; outline-offset: -2px; }
+  #controls svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 4px rgb(0 20 40 / .6)); }
+  #pause .play, .paused #pause .bars { display: none; }  .paused #pause .play { display: inline; }
+  .bare .chrome, .bare #species { display: none; }
+
+  /* Title card, then black, then the film */
+  #curtain { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; background: #000; transition: opacity 2.8s ease-in-out, visibility 0s 2.8s; }
+  #curtain::before { content: ""; position: absolute; inset: 0; background: linear-gradient(#0a3350, #041626 60%, #020b15); transition: opacity 1.1s; }
+  #title { position: relative; transition: opacity .8s; }
+  #title h1 { font-weight: 400; font-size: clamp(30px, 4vw, 56px); line-height: 1.15; letter-spacing: .01em; }
+  #title p { min-height: 1.4em; max-width: 34em; margin: 14px auto 0; color: #a9c3d1; }
+  #bar { width: 168px; height: 1px; margin: 26px auto 0; background: rgb(200 225 240 / .2); }
+  #bar i { display: block; height: 100%; background: #cfe3ee; transform: scaleX(0); transform-origin: left; transition: transform .5s; }
+  .ready #curtain::before, .ready #title { opacity: 0; }
+  .playing #curtain { opacity: 0; visibility: hidden; }
+  .failed #bar { display: none; }  .failed #title p { color: #eef4f7; }
+  @media (hover: none) { #hint .keys { display: none; } }
+  @media (max-width: 640px) { #hint .keys { display: none; } }
+  @media (prefers-reduced-motion: reduce) { #bar i { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="film" role="img" aria-label="Underwater film: a humpback whale and a large shoal of small silver fish in blue water"></canvas>
+
+<p id="species"><strong>Humpback whale</strong><em lang="la">Megaptera novaeangliae</em></p>
+
+<p id="hint" class="chrome"><span>Drag to look around</span><span class="keys">Arrow keys change shot</span><span class="keys">Space pauses</span></p>
+<div id="controls" class="chrome" role="group" aria-label="Film controls">
+  <button id="pause" type="button" aria-label="Pause" aria-keyshortcuts="Space"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M9 5v14M15 5v14"/><path class="play" d="M8 5l11 7-11 7z"/></svg></button>
+  <button id="next" type="button" aria-label="Next shot" aria-keyshortcuts="ArrowRight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5l10 7-10 7zM19 5v14"/></svg></button>
+  <button id="full" type="button" aria-label="Full screen" aria-keyshortcuts="F"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+</div>
+
+<div id="curtain">
+  <div id="title">
+    <h1>Humpback and shoal</h1>
+    <div id="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <p id="step" role="status">Loading</p>
+  </div>
+</div>
+
+<script type="module">
+// three.js is the only download. Everything else on this page is generated.
+const THREE_FILE = 'three@0.180.0/build/three.module.min.js';
+const THREE = await import('https://cdn.jsdelivr.net/npm/' + THREE_FILE)
+  .catch(() => import('https://unpkg.com/' + THREE_FILE))
+  .catch(() => new Promise(() => {
+    document.body.className = 'failed';
+    document.getElementById('step').textContent = 'three.js, the 3D library this film runs on, could not be downloaded. Check the connection and reload the page.';
+  }));
+
+/* ============================================================================
+   CORE — shared uniforms and one optical model of sea water used by everything
+   Units: 1 = 1 metre, +Y up, sea surface at y = 0. Colours are linear HDR.
+   ========================================================================== */
+const SUN_DIR = new THREE.Vector3(0.36, 0.89, -0.28).normalize(); // toward the sun, already refracted into water
+
+// Every material references these same uniform objects, so one write updates the whole scene.
+const U = {
+  uTime:        { value: 0 },
+  uSunDir:      { value: SUN_DIR },
+  uC:           { value: new THREE.Vector3(0.200, 0.082, 0.056) }, // beam attenuation, 1/m  (red dies first; softened as if the camera is white-balanced for depth)
+  uK:           { value: new THREE.Vector3(0.098, 0.045, 0.031) },  // diffuse (downwelling) attenuation, 1/m
+  uSunE:        { value: new THREE.Vector3(3.3, 3.15, 2.9) },      // sun irradiance just below the surface
+  uSkyE:        { value: new THREE.Vector3(0.95, 1.15, 1.35) },    // sky irradiance just below the surface
+  uScat:        { value: new THREE.Vector3(0.0062, 0.0285, 0.0430) }, // in-scattering strength
+  uCausticTex:  { value: null },   // R = sun focusing factor, tileable, mean 1.0, mip-mapped
+  uCausticTile: { value: 14.0 },   // metres covered by one tile
+  uShadowTex:   { value: null },   // R = linear distance along the sun ray, from the sun's ortho camera
+  uShadowMat:   { value: new THREE.Matrix4() }, // world -> [0,1]^3 of that camera
+  uShadowOn:    { value: 0 },
+};
+
+const NOISE_GLSL = /* glsl */`
+  float hash11(float p){ p = fract(p*.1031); p *= p+33.33; p *= p+p; return fract(p); }
+  float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+  float hash13(vec3 p){ p = fract(p*.1031); p += dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+  vec2  hash22(vec2 p){ vec3 q = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q += dot(q,q.yzx+33.33); return fract((q.xx+q.yz)*q.zy); }
+  vec3  hash33(vec3 p){ p = fract(p*vec3(.1031,.1030,.0973)); p += dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
+  float vnoise(vec3 p){                       // value noise, 0..1
+    vec3 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.);
+    return mix(mix(mix(hash13(i),hash13(i+vec3(1,0,0)),f.x),mix(hash13(i+vec3(0,1,0)),hash13(i+vec3(1,1,0)),f.x),f.y),
+               mix(mix(hash13(i+vec3(0,0,1)),hash13(i+vec3(1,0,1)),f.x),mix(hash13(i+vec3(0,1,1)),hash13(i+vec3(1,1,1)),f.x),f.y),f.z);
+  }
+  float fbm(vec3 p, int oct){ float a=.5, s=0., w=0.; for(int i=0;i<oct;i++){ s+=a*vnoise(p); w+=a; p=p*2.03+17.1; a*=.5; } return s/w; }
+`;
+
+const WATER_GLSL = /* glsl */`
+  #ifndef PI
+  #define PI 3.14159265359
+  #endif
+  uniform float uTime;
+  uniform vec3 uSunDir, uC, uK, uSunE, uSkyE, uScat;
+  uniform sampler2D uCausticTex, uShadowTex;
+  uniform float uCausticTile, uShadowOn;
+  uniform mat4 uShadowMat;
+
+  float hgPhase(float mu, float g){ float g2=g*g; return (1.-g2)/pow(max(1.+g2-2.*g*mu,1e-4),1.5); } // 4*PI-normalised: mean 1
+
+  // Light left at depth y (y<=0) relative to just under the surface.
+  vec3 downwell(float y){ return exp(uK*min(y,0.)); }
+
+  // How much light the water itself sends back along a view direction: strong looking up, weak looking down.
+  float waterPhase(vec3 dir){
+    float up = .5+.5*dir.y;
+    return mix(.13, .95, pow(up,1.7)) + .035*hgPhase(dot(dir,uSunDir), .78);
+  }
+
+  // Light scattered into a ray that starts at height y0, heads along dir (unit) and is d metres long.
+  vec3 waterInscatter(float y0, vec3 dir, float d){
+    vec3 a = max(uC - uK*dir.y, vec3(.004));
+    return uScat*downwell(y0)*waterPhase(dir)*(1.-exp(-a*d))/a;
+  }
+
+  // Open-water colour in a direction (no objects). Rays that go up stop at the surface.
+  vec3 waterBackground(float y0, vec3 dir){
+    float d = dir.y>1e-3 ? min(-y0/dir.y, 500.) : 500.;
+    return waterInscatter(y0, dir, d);
+  }
+
+  // THE one function every surface must finish with: attenuate the surface's light L over the
+  // camera->point path and add the light scattered in along the way.
+  vec3 applyWater(vec3 L, vec3 worldPos, vec3 camPos){
+    vec3 r = worldPos-camPos; float d = length(r); vec3 dir = r/max(d,1e-4);
+    return L*exp(-uC*d) + waterInscatter(camPos.y, dir, d);
+  }
+
+  // Environment seen by glossy surfaces (fish flanks, wet skin): background + blurred Snell's window overhead.
+  vec3 waterEnv(float y0, vec3 dir){
+    vec3 bg = waterBackground(y0, dir);
+    float win = smoothstep(.50,.78,dir.y);
+    vec3 sky = (uSkyE/PI*1.5 + uSunE*.5*pow(max(dot(dir,uSunDir),0.),48.))*exp(-uC*min(-y0/max(dir.y,.1),200.));
+    return bg + sky*win;
+  }
+
+  // Sun focusing by the waves, mean 1. Sharp near the surface, softer deeper.
+  float caustic(vec3 p){
+    vec2 s = p.xz - uSunDir.xz/uSunDir.y*p.y;
+    float depth = max(-p.y,0.);
+    float c = textureLod(uCausticTex, s/uCausticTile, clamp(log2(1.+depth*.10),0.,3.)).r;
+    // A finer copy inside the cells of the first: real caustic nets are fine, and that is what makes the animal read as huge.
+    float fine = textureLod(uCausticTex, mat2(.83,.56,-.56,.83)*s/(uCausticTile*.40)+.37, clamp(log2(1.+depth*.10)+.6,0.,4.)).r;
+    return mix(1., c*mix(1.,fine,.6), .85*exp(-depth*.022));
+  }
+
+  // 1 = sunlit, 0 = in the whale's shadow.
+  float sunShadow(vec3 p){
+    if(uShadowOn<.5) return 1.;
+    vec3 q = (uShadowMat*vec4(p,1.)).xyz;
+    if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.)))) return 1.;
+    vec2 px = 1./vec2(textureSize(uShadowTex,0)); float s=0.;
+    for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++)
+      s += step(q.z-.0035, textureLod(uShadowTex, q.xy+vec2(i,j)*px*1.5, 0.).r);
+    return s/9.;
+  }
+
+  // Diffuse light arriving from the surrounding water onto a surface facing n.
+  vec3 ambientE(vec3 n, float y){
+    vec3 dw = downwell(y); float w = .5+.5*n.y;
+    vec3 up = uSkyE*dw/PI*1.25 + uScat*dw*.9/uC*.55, side = uScat*dw*.42/uC, down = uScat*dw*.17/uC;
+    return PI*(down*(1.-w)*(1.-w) + side*2.*w*(1.-w) + up*w*w);
+  }
+
+  float ggx(vec3 n, vec3 v, vec3 l, float r){
+    vec3 h = normalize(v+l); float a=r*r, a2=a*a, nh=max(dot(n,h),0.), nv=max(dot(n,v),1e-3), nl=max(dot(n,l),0.);
+    float d = nh*nh*(a2-1.)+1.; float D = a2/(PI*d*d); float k=a*.5;
+    return D/(4.*(nl*(1.-k)+k)*(nv*(1.-k)+k))*nl;
+  }
+
+  // Standard lit opaque surface underwater (before applyWater). v = unit vector to the camera, f0 ~ .02 for wet skin in water.
+  vec3 waterLit(vec3 p, vec3 n, vec3 v, vec3 albedo, float rough, float f0, float ao){
+    vec3 dw = downwell(p.y); float sun = caustic(p)*sunShadow(p);
+    float nl = max(dot(n,uSunDir),0.);
+    vec3 E = uSunE*dw*nl*sun + ambientE(n,p.y)*ao;
+    float fr = f0 + (1.-f0)*pow(1.-max(dot(n,v),0.),5.)*(1.-rough)*.6;
+    vec3 spec = uSunE*dw*sun*ggx(n,v,uSunDir,max(rough,.08))*fr + waterEnv(p.y, reflect(-v,n))*fr*ao;
+    return albedo/PI*E + spec;
+  }
+`;
+
+// Uniforms block for a ShaderMaterial: shared water uniforms (by reference) plus your own.
+const waterUniforms = (extra = {}) => ({ ...U, ...extra });
+
+// Shader programs that would otherwise stall the page on first use. Whoever builds one adds its { scene, camera } here,
+// and compilePending() links them all side by side while the title card stays responsive.
+const PENDING_SHADERS = [];
+async function compilePending(renderer) {
+  const batch = PENDING_SHADERS.splice(0);
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) await Promise.all(batch.map(p => renderer.compileAsync(p.scene, p.camera)));
+}
+
+// Minimal full-screen pass used by simulations and post.
+const FS_VERT = /* glsl */`out vec2 vUv; void main(){ vUv = position.xy*.5+.5; gl_Position = vec4(position.xy,0.,1.); }`;
+class FullscreenPass {
+  constructor(fragmentShader, uniforms = {}, opts = {}) {
+    this.material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: FS_VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...opts });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1,-1,0, 3,-1,0, -1,3,0]), 3));
+    this.mesh = new THREE.Mesh(g, this.material); this.mesh.frustumCulled = false;
+    this.scene = new THREE.Scene(); this.scene.add(this.mesh);
+    this.camera = new THREE.Camera(); this.uniforms = uniforms; PENDING_SHADERS.push(this);
+  }
+  render(renderer, target = null) {
+    const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false;
+    renderer.setRenderTarget(target); renderer.render(this.scene, this.camera);
+    renderer.setRenderTarget(old); renderer.autoClear = ac;
+  }
+}
+const makeRT = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, {
+  type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
+  wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, depthBuffer: false, stencilBuffer: false, generateMipmaps: false, ...o });
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// Quality tiers (causticRes must be a power of two: its last mip is used as the average). Modules read these numbers; the main loop may lower renderer pixel ratio on top.
+const QUALITY = {
+  low:    { fishTex: 160,  waveRes: 256, causticRes: 256,  causticGrid: 128, rayScale: .33, raySteps: 14, snow: 2500, msaa: 0, whale: .6, bake: 2048, maxPixels: 0.9e6 },
+  medium: { fishTex: 176, waveRes: 256, causticRes: 512,  causticGrid: 192, rayScale: .5,  raySteps: 20, snow: 5000, msaa: 2, whale: .8, bake: 2048, maxPixels: 1.6e6 },
+  high:   { fishTex: 224, waveRes: 512, causticRes: 1024,  causticGrid: 256, rayScale: .5,  raySteps: 28, snow: 8000, msaa: 4, whale: 1,  bake: 4096, maxPixels: 2.6e6 },
+  ultra:  { fishTex: 288, waveRes: 512, causticRes: 1024, causticGrid: 384, rayScale: .5,  raySteps: 40, snow: 12000, msaa: 4, whale: 1, bake: 4096, maxPixels: 4.2e6 },
+};
+
+/* ============================================================================
+   PATH — where the whale is at any time. A closed loop, so the film can run forever.
+   whale, fish and camera all read this; nothing else moves the whale.
+   ========================================================================== */
+const LOOP_SECONDS = 156;
+const WHALE_LENGTH = 14;
+const SCHOOL_CENTER = new THREE.Vector3(0, -11, 0);   // the shoal's home, moved by the film between shots; the whale swims through this one near t = 26 s
+const whaleCurve = new THREE.CatmullRomCurve3([
+  [-50,-15.5,-3],[-25,-13,-1],[0,-11,0],[24,-9.2,3],[43,-7.4,14],[50,-6.4,33],[41,-6.2,51],[21,-7.2,60],
+  [-2,-9.2,55],[-24,-11.6,48],[-47,-13.8,46],[-68,-15.4,34],[-72,-16.2,13]
+].map(p => new THREE.Vector3(...p)), true, 'centripetal');
+whaleCurve.arcLengthDivisions = 2000;
+const whalePathLength = whaleCurve.getLength();
+
+// Arc-length parameter (metres) of the whale's snout-side reference (its flipper line) at time t.
+const whaleS = t => (((t / LOOP_SECONDS) % 1 + 1) % 1) * whalePathLength;
+// Point / tangent on the path at arc length s metres (wraps).
+const pathPoint = (s, out = new THREE.Vector3()) => whaleCurve.getPointAt(((s / whalePathLength) % 1 + 1) % 1, out);
+const pathTangent = (s, out = new THREE.Vector3()) => whaleCurve.getTangentAt(((s / whalePathLength) % 1 + 1) % 1, out);
+
+/* ============================================================================
+   OCEAN — everything that is water itself: waves, caustics, the surface seen
+   from below, open-water backdrop, whale shadow, sun shafts and marine snow.
+
+   One wave field drives all of it. The sea is a sum of thousands of dispersive
+   waves (w = sqrt(g k)); sunlight is refracted through those same waves to make
+   the caustic texture, and that texture lights the animals, the drifting
+   particles and the shafts in the water.
+   ========================================================================== */
+
+const OCEAN_IOR = 1.333;
+const OCEAN_WIND = 0.62;            // wind direction in the x/z plane, radians
+const OCEAN_CHOP_MODES = 48;        // chop tile (U.uCausticTile m): waves from 9 m down to 0.3 m
+const OCEAN_SWELL_MODES = 14;       // swell tile: waves from 96 m down to 7 m
+const OCEAN_SWELL_TILE = 95.7;      // metres; no simple ratio to the chop tile, so the two never line up
+const OCEAN_BAND_SPLIT = 9;         // wavelength (m) where swell tile hands over to chop tile
+// Direction to the sun above the water: undo the refraction that is already in SUN_DIR.
+const OCEAN_SUN_AIR = (() => { const x = SUN_DIR.x * OCEAN_IOR, z = SUN_DIR.z * OCEAN_IOR; return new THREE.Vector3(x, Math.sqrt(1 - x * x - z * z), z); })();
+
+// Draw a scene into a target cleared to one value, leaving the renderer's own state as it was.
+function oceanDraw(renderer, scene, camera, target, clear) {
+  const old = renderer.getRenderTarget(), colour = renderer.getClearColor(new THREE.Color()), alpha = renderer.getClearAlpha();
+  renderer.setRenderTarget(target); renderer.setClearColor(clear, 1); renderer.clear(); renderer.render(scene, camera);
+  renderer.setRenderTarget(old); renderer.setClearColor(colour, alpha);
+}
+
+/* ---------------------------------------------------------------- waves ---- */
+
+// Random wave amplitudes for one periodic tile: a light-wind sea (saturated k^-4 spectrum) plus one distant swell.
+// Texel (kx, ky+K) holds two complex amplitudes: rg travels along +k, ba along -k. kx >= 0 covers the plane because height is real.
+function oceanSpectrum(tile, K, lambdaMin, lambdaMax, seed) {
+  const rnd = mulberry(seed), gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(6.28318 * rnd());
+  const dk = 2 * Math.PI / tile, w = K + 1, h = 2 * K + 1, data = new Float32Array(w * h * 4);
+  const kPeak = 2 * Math.PI / 17, kSwell = 2 * Math.PI / 62;
+  // cos^2s(angle/2) spreading, normalised to integrate to 1 over the circle
+  const spread = (a, s) => Math.sqrt(Math.PI * (s + .25)) / (2 * Math.PI) * Math.pow(Math.cos(a / 2) ** 2, s);
+  const density = (kx, ky) => {
+    const k = Math.hypot(kx, ky), a = Math.atan2(ky, kx);
+    const sea = .0078 * Math.exp(-1.25 * (kPeak / k) ** 2) * spread(a - OCEAN_WIND, 1 + 5 * Math.exp(-k / kPeak * .35));
+    const swell = .0011 * Math.exp(-(((k - kSwell) / (kSwell * .22)) ** 2)) * spread(a - OCEAN_WIND - .7, 24);
+    const kMin = 2 * Math.PI / lambdaMax, kMax = 2 * Math.PI / lambdaMin;
+    return k < kMin || k > kMax * 1.3 ? 0 : (sea + swell) / k ** 4 * Math.exp(-((k / kMax) ** 6));
+  };
+  for (let j = -K; j <= K; j++) for (let i = 0; i <= K; i++) {
+    if (i === 0 && j <= 0) continue;
+    const o = ((j + K) * w + i) * 4, kx = i * dk, ky = j * dk;
+    const fwd = Math.sqrt(density(kx, ky)) * dk, back = Math.sqrt(density(-kx, -ky)) * dk;
+    data[o] = fwd * gauss(); data[o + 1] = fwd * gauss(); data[o + 2] = back * gauss(); data[o + 3] = back * gauss();
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType); tex.needsUpdate = true;
+  return tex;
+}
+
+// Sums the whole spectrum into a tileable texture:  R = height, GB = slope (d/dx, d/dz), A = slope squared.
+// e^{i(kx x + ky z)} is separable, so two passes of ~K terms each replace K*K waves per texel.
+// Mip-mapping A next to GB tells the surface shader how much slope variance a distant pixel has averaged away.
+class OceanWaveField {
+  constructor({ spectrum, tile, modes, res, softness = 0, mipmaps = true, anisotropy = 1 }) {
+    const uniforms = { tSpectrum: { value: spectrum }, uT: { value: 0 }, uDk: { value: 2 * Math.PI / tile }, uSoft: { value: softness } };
+    this.time = uniforms.uT;
+    this.columns = makeRT(modes + 1, res, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.target = makeRT(res, res, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy, generateMipmaps: mipmaps,
+      minFilter: mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter });
+    this.texture = this.target.texture;
+    const defines = { K: modes };
+    this.sumKy = new FullscreenPass(/* glsl */`
+      uniform sampler2D tSpectrum; uniform float uT, uDk, uSoft; in vec2 vUv; out vec4 o;
+      vec2 cmul(vec2 a, vec2 b){ return vec2(a.x*b.x-a.y*b.y, a.x*b.y+a.y*b.x); }
+      void main(){
+        int kx = int(gl_FragCoord.x); vec2 h = vec2(0.), hz = vec2(0.);
+        for(int j=-K;j<=K;j++){
+          vec4 amp = texelFetch(tSpectrum, ivec2(kx,j+K), 0);
+          float k2 = float(kx*kx+j*j), wt = sqrt(9.81*uDk*sqrt(k2))*uT;
+          vec2 r = vec2(cos(wt), sin(wt));
+          vec2 a = cmul(amp.xy, vec2(r.x,-r.y)) + cmul(amp.zw, r);
+          float ph = 6.28318530718*float(j)*vUv.y;
+          a = cmul(a, vec2(cos(ph),sin(ph)))*exp(-k2*uSoft);
+          h += a; hz += float(j)*uDk*vec2(-a.y,a.x);
+        }
+        o = vec4(h, hz);
+      }`, uniforms, { defines });
+    this.sumKx = new FullscreenPass(/* glsl */`
+      uniform sampler2D tColumns; uniform float uDk; in vec2 vUv; out vec4 o;
+      void main(){
+        float ph = 6.28318530718*vUv.x; vec2 turn = vec2(cos(ph),sin(ph)), e = vec2(1.,0.); float h = 0.; vec2 s = vec2(0.);
+        for(int i=0;i<=K;i++){
+          vec4 c = texelFetch(tColumns, ivec2(i,int(gl_FragCoord.y)), 0);
+          h += e.x*c.x-e.y*c.y;
+          s += vec2(-float(i)*uDk*(e.x*c.y+e.y*c.x), e.x*c.z-e.y*c.w);
+          e = vec2(e.x*turn.x-e.y*turn.y, e.x*turn.y+e.y*turn.x);
+        }
+        o = vec4(h, s, dot(s,s));
+      }`, { tColumns: { value: this.columns.texture }, uDk: uniforms.uDk }, { defines });
+  }
+  update(renderer, t) {
+    this.time.value = t;
+    this.sumKy.render(renderer, this.columns);
+    this.sumKx.render(renderer, this.target);
+  }
+}
+
+/* ------------------------------------------------------------- caustics ---- */
+
+// Sunlight through the waves: every cell of a grid on the surface is a small beam. It is refracted, lands on a plane
+// FOCUS metres down, and adds (area on the surface / area where it lands). Folds of the sheet are the bright filaments.
+class OceanCaustics {
+  constructor({ quality, spectrum, tile }) {
+    const FOCUS = 6.5, N = quality.causticGrid, MARGIN = Math.ceil(N * .12), side = N + 2 * MARGIN, res = quality.causticRes;
+    // Ripples shorter than ~0.6 m focus above this depth and only blur the pattern, so they are smoothed away.
+    this.waves = new OceanWaveField({ spectrum, tile, modes: OCEAN_CHOP_MODES, res: N, softness: 1 / 20 ** 2, mipmaps: false });
+    const cells = new Float32Array(side * side * 3), index = new Uint32Array((side - 1) ** 2 * 6);
+    for (let j = 0, o = 0; j < side; j++) for (let i = 0; i < side; i++) { cells[o++] = i - MARGIN; cells[o++] = j - MARGIN; o++; }
+    for (let j = 0, o = 0; j < side - 1; j++) for (let i = 0; i < side - 1; i++) {
+      const a = j * side + i; index.set([a, a + 1, a + side, a + 1, a + side + 1, a + side], o); o += 6;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(cells, 3)); geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    const material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      uniforms: { tWaves: { value: this.waves.texture }, uSunAir: { value: OCEAN_SUN_AIR }, uTile: { value: tile } },
+      defines: { N, FOCUS: FOCUS.toFixed(1) },
+      vertexShader: /* glsl */`
+        uniform sampler2D tWaves; uniform vec3 uSunAir; uniform float uTile; out float vStretch;
+        // Where the beam entering at grid cell c lands, relative to a beam through flat water, in metres.
+        vec2 landing(ivec2 c){
+          vec3 w = texelFetch(tWaves, (c+N)%N, 0).xyz;
+          vec3 bent = refract(-uSunAir, normalize(vec3(-w.y,1.,-w.z)), 1./${OCEAN_IOR});
+          vec3 flatRay = refract(-uSunAir, vec3(0.,1.,0.), 1./${OCEAN_IOR});
+          return (w.x+FOCUS)*bent.xz/-bent.y - FOCUS*flatRay.xz/-flatRay.y;
+        }
+        void main(){
+          ivec2 c = ivec2(position.xy); float cell = uTile/float(N);
+          vec2 dx = (landing(c+ivec2(1,0))-landing(c-ivec2(1,0)))/(2.*cell), dy = (landing(c+ivec2(0,1))-landing(c-ivec2(0,1)))/(2.*cell);
+          vStretch = (1.+dx.x)*(1.+dy.y)-dx.y*dy.x;             // signed area ratio; crosses zero on a caustic line
+          vec2 uv = (position.xy+.5)/float(N) + landing(c)/uTile;
+          gl_Position = vec4(uv*2.-1., 0., 1.);
+        }`,
+      fragmentShader: /* glsl */`
+        in float vStretch; out vec4 o;
+        void main(){ o = vec4(1./sqrt(vStretch*vStretch+.006)); }` }); // the sun's half-degree disc keeps the focus finite
+    this.mesh = new THREE.Mesh(geometry, material); this.mesh.frustumCulled = false;
+    this.scene = new THREE.Scene(); this.scene.add(this.mesh); this.camera = new THREE.Camera(); PENDING_SHADERS.push(this);
+    const tileable = { format: THREE.RedFormat, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter };
+    this.raw = makeRT(res, res, tileable); this.target = makeRT(res, res, tileable); this.texture = this.target.texture;
+    this.finish = new FullscreenPass(/* glsl */`
+      uniform sampler2D tRaw; in vec2 vUv; out vec4 o;
+      void main(){
+        vec2 px = 1.8/vec2(textureSize(tRaw,0)); float c = 4.*textureLod(tRaw,vUv,0.).r;
+        for(int i=0;i<4;i++){ float a = 1.5708*float(i); vec2 d = vec2(cos(a),sin(a)); c += 2.*textureLod(tRaw,vUv+d*px,0.).r + textureLod(tRaw,vUv+(d+vec2(-d.y,d.x))*px,0.).r; }
+        float mean = textureLod(tRaw, vec2(.5), 20.).r;           // smallest mip = average of the tile
+        o = vec4(min(c/16./max(mean,.1), 9.));
+      }`, { tRaw: { value: this.raw.texture } });
+  }
+  update(renderer, t) {
+    this.waves.update(renderer, t);
+    oceanDraw(renderer, this.scene, this.camera, this.raw, 0x000000);
+    this.finish.render(renderer, this.target);
+  }
+}
+
+/* -------------------------------------------------- sky, through the window ---- */
+
+// Sky radiance as it arrives under the surface, stored by horizontal direction (u,v) = dir.xz: exactly the layout in which
+// Snell's window shows it. Painted once; its mips give a correctly blurred sky where the waves are too fine to resolve.
+function oceanSkyMap(renderer) {
+  const target = makeRT(512, 512, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  const pass = new FullscreenPass(NOISE_GLSL + /* glsl */`
+    uniform vec3 uSunAir; in vec2 vUv; out vec4 o;
+    void main(){
+      vec2 q = vUv*2.-1.; float r2 = min(dot(q,q), 1.); vec3 d = vec3(q/max(1.,length(q)), sqrt(1.-r2)).xzy;
+      float mu = max(dot(d,uSunAir),0.), haze = pow(1.-d.y, 3.);
+      vec3 sky = mix(vec3(.20,.38,.72), vec3(.66,.80,.95), haze) + vec3(2.2,2.1,1.9)*pow(mu,90.) + vec3(.75,.70,.60)*pow(mu,14.) + vec3(.22)*pow(mu,3.);
+      vec3 p = vec3(d.xz/(d.y+.16)*1.5+2.3, 8.1);                // a flat cloud deck, compressed toward the horizon
+      p.xy += (vec2(fbm(p*1.7+9.,3),fbm(p*1.7+31.,3))-.5)*1.1;
+      float cloud = smoothstep(.46,.72,fbm(p,6)), thin = smoothstep(.35,.8,fbm(p*vec3(.5,1.7,1.)+50.,5));
+      vec3 lit = vec3(.95,.97,1.) + vec3(1.3,1.2,1.05)*pow(mu,9.);
+      sky = mix(sky, lit*.95, .35*thin); sky = mix(sky, lit*(1.12-.35*fbm(p*2.+4.,4)), .85*cloud);
+      o = vec4(sky*1.1, 1.);
+    }`, { uSunAir: { value: OCEAN_SUN_AIR } });
+  pass.render(renderer, target);
+  return target.texture;
+}
+
+/* ----------------------------------------------- the surface from below ---- */
+
+function createOceanSurface({ chop, swell, sky, chopTile }) {
+  const geometry = new THREE.CircleGeometry(420, 64).rotateX(Math.PI / 2);
+  const material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide,
+    uniforms: waterUniforms({ tChop: { value: chop }, tSwell: { value: swell }, tSky: { value: sky }, uSunAir: { value: OCEAN_SUN_AIR }, uTiles: { value: new THREE.Vector2(chopTile, OCEAN_SWELL_TILE) } }),
+    vertexShader: /* glsl */`
+      out vec3 vP;
+      void main(){ vP = vec3(position.x+cameraPosition.x, 0., position.z+cameraPosition.z); gl_Position = projectionMatrix*viewMatrix*vec4(vP,1.); }`,
+    fragmentShader: WATER_GLSL + /* glsl */`
+      uniform sampler2D tChop, tSwell, tSky; uniform vec3 uSunAir; uniform vec2 uTiles;
+      in vec3 vP; out vec4 o;
+
+      // One layer of waves: the tile rotated by r and enlarged by s, slopes turned back into world axes.
+      // Returns the slope in xy and, in z, the slope variance lost to minification.
+      vec3 waveLayer(sampler2D tex, vec2 x, float tile, float r, float s, float weight){
+        mat2 R = mat2(cos(r),-sin(r),sin(r),cos(r));
+        vec4 w = texture(tex, R*x/(tile*s) + r);
+        return vec3(weight*(w.yz*R), weight*weight*max(w.w-dot(w.yz,w.yz),0.));
+      }
+      // Chop is laid down twice at unrelated scales and angles so its 14 m tile never shows, then once small as ripples.
+      vec3 seaSlope(vec2 x){
+        return waveLayer(tSwell, x, uTiles.y,  0.,  1.,  1.)
+             + waveLayer(tChop,  x, uTiles.x,  0.,  1.,  .75)
+             + waveLayer(tChop,  x, uTiles.x,  .61, 1.37,.66)
+             + waveLayer(tChop,  x, uTiles.x, -.83, .21, .65)
+             + vec3(0.,0.,.0008);                                 // capillary waves, finer than any texture
+      }
+      float seaHeight(vec2 x){ return texture(tSwell, x/uTiles.y).r + .75*texture(tChop, x/uTiles.x).r; }
+
+      // Fraction of light let through from water (cosine ci) to air, per colour channel. Zero beyond the critical angle.
+      vec3 transmit(float ci, vec3 n){
+        vec3 ct2 = 1.-n*n*(1.-ci*ci), ct = sqrt(max(ct2,0.));
+        vec3 rs = (n*ci-ct)/(n*ci+ct), rp = (n*ct-ci)/(n*ct+ci);
+        return (1.-.5*(rs*rs+rp*rp))*step(0.,ct2);
+      }
+      // Direction in air of a view ray d leaving through a facet with normal n; past the critical angle it lies in the facet.
+      vec3 intoAir(vec3 d, vec3 n, float ior){
+        float ci = dot(d,n); vec3 t = ior*(d-n*ci);
+        return normalize(t + n*sqrt(max(1.-dot(t,t),0.)));
+      }
+
+      void main(){
+        vec3 d = normalize(vP-cameraPosition); float up = max(d.y,.02);
+        // Slide the hit point onto the real wave height (two fixed-point steps), so waves have relief close to the lens.
+        vec2 x = vP.xz; float relief = smoothstep(.05,.25,d.y);
+        for(int i=0;i<2;i++) x = cameraPosition.xz + d.xz/up*(relief*seaHeight(x)-cameraPosition.y);
+
+        vec3 s = seaSlope(x); vec3 n = normalize(vec3(-s.x,1.,-s.y)); float ci = clamp(dot(d,n),.01,1.), blur = sqrt(s.z);
+
+        // Water is slightly dispersive: red leaves the window a little later than blue, which colours the rim and the sun shards.
+        const vec3 IOR = vec3(1.3290,1.3335,1.3400);
+        // Unresolved ripples tilt the facet both ways: average the Fresnel curve over that spread instead of aliasing the rim.
+        float a = acos(ci); vec3 T = .4*transmit(ci,IOR) + .3*(transmit(cos(max(a-1.2*blur,0.)),IOR)+transmit(cos(min(a+1.2*blur,1.55)),IOR));
+
+        vec3 air = intoAir(d,n,IOR.g);
+        vec3 sky = textureLod(tSky, air.xz*.5+.5, log2(1.+blur*.5*256.)).rgb;
+        // The sun's image. Each facet shows a whole small sun, so waves break it into shards; where a pixel holds more slope than
+        // it can resolve, the image widens and dims by the same energy, and glitter fades into glow with distance.
+        vec3 dr = intoAir(d,n,IOR.r)-uSunAir, dg = air-uSunAir, db = intoAir(d,n,IOR.b)-uSunAir, gx = dFdx(air), gy = dFdy(air);
+        float w2 = .00016 + .9*s.z + min(.5*(dot(gx,gx)+dot(gy,gy)), .02);
+        vec3 disc = max(1.-vec3(dot(dr,dr),dot(dg,dg),dot(db,db))/w2, 0.);
+        vec3 sun = min(2.*uSunE*3.*disc*disc/(PI*w2), vec3(90.));
+
+        // Everything not transmitted is a mirror of the deep water below.
+        vec3 r = reflect(d,n); r.y = min(r.y,-.02); r = normalize(r);
+        vec3 deep = waterInscatter(0., r, 300.);
+        vec3 L = applyWater(T*(sky+sun) + (1.-T)*deep, vec3(x.x,0.,x.y), cameraPosition);
+        // Glare: sea water scatters most light by only a few degrees, so part of the lost sunlight reappears around the sun.
+        L += uSunE*downwell(cameraPosition.y)*(1.-exp(uC*cameraPosition.y/up))*.004*hgPhase(dot(d,uSunDir),.92);
+        o = vec4(L, 1.);
+      }` });
+  const mesh = new THREE.Mesh(geometry, material); mesh.frustumCulled = false;
+  mesh.renderOrder = 9;                                        // after the animals: this shader is too dear to paint over
+  return mesh;
+}
+
+/* ------------------------------------------------------------ open water ---- */
+
+// One screen-filling triangle at the far plane, drawn after the opaque objects so it only shades pixels nothing else covers.
+function createOceanBackdrop() {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthWrite: false, uniforms: waterUniforms(),
+    vertexShader: /* glsl */`
+      out vec3 vDir;
+      void main(){
+        vec4 v = inverse(projectionMatrix)*vec4(position.xy,1.,1.);
+        vDir = transpose(mat3(viewMatrix))*(v.xyz/v.w); gl_Position = vec4(position.xy,1.,1.);
+      }`,
+    fragmentShader: WATER_GLSL + /* glsl */`
+      in vec3 vDir; out vec4 o;
+      void main(){ o = vec4(waterBackground(cameraPosition.y, normalize(vDir)), 1.); }` }));
+  mesh.frustumCulled = false; mesh.renderOrder = 10;
+  return mesh;
+}
+
+/* ----------------------------------------------------------- marine snow ---- */
+
+// Drifting detritus in nested boxes that travel with the camera. Each speck is a quad that grows with defocus and with
+// the distance it moves while the shutter is open, and gets fainter by the same area, like on a real sensor.
+function createOceanSnow({ quality }) {
+  const count = quality.snow, rnd = mulberry(4711), home = new Float32Array(count * 3), kind = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    home.set([rnd(), rnd(), rnd()], i * 3);
+    const layer = rnd(), box = layer < .4 ? 2.6 : layer < .8 ? 6 : 14;       // most specks near the lens, where they can be seen
+    const mm = Math.min(.55 * Math.pow(rnd(), -.42), 5) * (box === 14 ? 1.7 : 1); // power law: dust, and now and then a floc
+    kind.set([mm / 1000, box, rnd()], i * 3);
+  }
+  const geometry = new THREE.InstancedBufferGeometry(); geometry.instanceCount = count;
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('aHome', new THREE.InstancedBufferAttribute(home, 3)); geometry.setAttribute('aKind', new THREE.InstancedBufferAttribute(kind, 3));
+  const own = { uViewport: { value: new THREE.Vector4() }, uPrevViewProj: { value: new THREE.Matrix4() }, uShutter: { value: 0 } };
+  const material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, premultipliedAlpha: true, depthWrite: false, uniforms: waterUniforms(own),
+    vertexShader: WATER_GLSL + /* glsl */`
+      uniform vec4 uViewport; uniform mat4 uPrevViewProj; uniform float uShutter;
+      in vec3 aHome, aKind; out vec2 vQ; flat out vec2 vShape; flat out vec4 vCol; flat out float vSeed;
+      void main(){
+        float size = aKind.x, box = aKind.y, seed = aKind.z*6.2832, t = uTime;
+        // Slow current, sinking, and two scales of eddies that carry neighbours along together.
+        vec3 p = aHome*box + vec3(.045,-.012,.03)*t; vec3 e = aHome*box*.9;
+        p += .16*sin(e.yzx*1.3+vec3(0.,2.1,4.2)+t*.23) + .05*sin(e.zxy*3.7+seed+t*vec3(.61,.47,.53)) + .012*sin(seed*7.+t*vec3(1.3,1.1,1.7));
+        vec3 q = mod(p-cameraPosition+.5*box, box)-.5*box; vec3 w = cameraPosition+q;
+        float dist = length(q), fade = 1.-smoothstep(.36*box,.5*box,dist);
+        vec4 clip = projectionMatrix*viewMatrix*vec4(w,1.); float z = max(clip.w,.02);
+
+        float focal = .5*uViewport.w*projectionMatrix[1][1];
+        float sharp = size*focal/z, defocus = .006*focal*abs(1./z-1./8.);
+        float d = sqrt(sharp*sharp + defocus*defocus + 6.5);       // image diameter in pixels, never below what a lens can resolve
+        // Path across the sensor while the shutter is open.
+        vec4 was = uPrevViewProj*vec4(w,1.); vec2 smear = (clip.xy/z - was.xy/max(was.w,.02))*.5*uViewport.zw*uShutter;
+        float len = min(length(smear), 22.); vec2 ax = len>.01 ? smear/max(length(smear),1e-4) : vec2(1.,0.);
+        float a = 2.2*sharp*sharp/(d*d) * d/(d+1.27*len) * fade*smoothstep(.35,.9,z);
+
+        vec3 v = -q/max(dist,1e-3), dw = downwell(w.y);
+        float mu = dot(-v,uSunDir);                                // translucent flakes shine when they are between lens and sun
+        vec3 L = .45/PI*(uSunE*dw*caustic(w)*sunShadow(w)*(.45+.16*hgPhase(mu,.65)) + ambientE(vec3(0.,1.,0.),w.y)*1.15);
+        vCol = vec4(applyWater(L,w,cameraPosition), min(a,.6));
+        vShape = vec2(.5*d, .5*len); vSeed = seed;
+        vQ = position.xy*(vShape.x+vec2(vShape.y,0.)+.75);
+        clip.xy += (ax*vQ.x+vec2(-ax.y,ax.x)*vQ.y)*2./uViewport.zw*clip.w;
+        gl_Position = a<.003 || w.y>-.05 ? vec4(2.,2.,2.,1.) : clip;
+      }`,
+    fragmentShader: /* glsl */`
+      in vec2 vQ; flat in vec2 vShape; flat in vec4 vCol; flat in float vSeed; out vec4 o;
+      void main(){
+        vec2 q = vec2(max(abs(vQ.x)-vShape.y,0.)*sign(vQ.x), vQ.y); float ang = atan(q.y,q.x);
+        float r = length(q)/vShape.x*(1.+.13*sin(ang*2.+vSeed)+.09*sin(ang*3.+vSeed*5.)); // flakes are never perfect discs
+        float along = abs(vQ.x)/(vShape.x+vShape.y), streak = vShape.y/(vShape.x+vShape.y);
+        float a = vCol.a*(1.-smoothstep(.25,1.15,r))*(1.-streak*along*along); o = vec4(vCol.rgb*a, a);
+      }` });
+  const mesh = new THREE.Mesh(geometry, material); mesh.frustumCulled = false; mesh.renderOrder = 20;
+  mesh.onBeforeRender = renderer => renderer.getCurrentViewport(own.uViewport.value);
+  const viewProj = new THREE.Matrix4(); let started = false;
+  return { mesh,
+    // Call after the camera has moved. A cut or a seek (dt outside a normal frame) leaves no smear.
+    update(dt, camera) {
+      camera.updateMatrixWorld();
+      own.uPrevViewProj.value.copy(viewProj);
+      viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      own.uShutter.value = started && dt > 0 && dt < .1 ? 1 / 120 / dt : 0; started = true;
+    } };
+}
+
+/* ----------------------------------------------------------- whale shadow ---- */
+
+// Depth of the whale as the sun sees it. The box starts just above the animal and reaches far below it,
+// because the shadow it casts through the water is as visible as the one on its own flank.
+class OceanShadow {
+  constructor() {
+    this.target = makeRT(1024, 1024, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
+    this.scene = new THREE.Scene(); this.camera = new THREE.Camera(); this.proxies = null; this.box = new THREE.Box3(); this.centre = new THREE.Vector3();
+    // View axes of the sun: z runs with the light, x and y lie across it.
+    this.z = SUN_DIR.clone().negate(); this.x = this.z.clone().cross(new THREE.Vector3(0, 1, 0)).normalize(); this.y = this.x.clone().cross(this.z);
+    U.uShadowTex.value = this.target.texture;
+  }
+  render(renderer, whale) {
+    const SPAN = 24, ABOVE = 10, RANGE = 56, { x, y, z, centre: c } = this;
+    this.proxies ??= whale.meshes.map(mesh => {
+      const p = new THREE.Mesh(mesh.geometry, whale.shadowMaterial(mesh)); p.frustumCulled = false; p.matrixAutoUpdate = false; this.scene.add(p); return p;
+    });
+    whale.meshes.forEach((mesh, i) => { mesh.updateWorldMatrix(true, false); this.proxies[i].matrix.copy(mesh.matrixWorld); this.proxies[i].matrixWorldNeedsUpdate = true; });
+    this.box.makeEmpty(); for (const s of whale.spheres) this.box.expandByPoint(c.set(s.x, s.y, s.z));
+    this.box.getCenter(c);
+    U.uShadowMat.value.set(
+      x.x / SPAN, x.y / SPAN, x.z / SPAN, .5 - x.dot(c) / SPAN,
+      y.x / SPAN, y.y / SPAN, y.z / SPAN, .5 - y.dot(c) / SPAN,
+      z.x / RANGE, z.y / RANGE, z.z / RANGE, (ABOVE - z.dot(c)) / RANGE,
+      0, 0, 0, 1);
+    U.uShadowOn.value = 1;
+    oceanDraw(renderer, this.scene, this.camera, this.target, 0xffffff);
+  }
+}
+
+/* ------------------------------------------------------------- sun shafts ---- */
+
+// Single scattering, marched at reduced resolution. The analytic water colour already holds the average amount of
+// scattered sunlight, so only the departure from that average is added: (focusing * shadow - 1). Result is signed.
+class OceanRays {
+  constructor({ quality }) {
+    this.scale = quality.rayScale;
+    this.a = makeRT(4, 4); this.b = makeRT(4, 4); this.full = makeRT(4, 4);
+    const lens = { tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() } };   // shared by the first and last pass
+    this.march = new FullscreenPass(WATER_GLSL + NOISE_GLSL + /* glsl */`
+      uniform sampler2D tDepth; uniform mat4 uProjInv, uCamWorld; in vec2 vUv; out vec4 o;
+      const float REACH = 45.;
+
+      // Focusing factor for a point in the shaft field. A second, larger copy of the pattern groups thin beams into broad ones.
+      float shafts(vec3 p, float lod){
+        vec2 s = p.xz-uSunDir.xz/uSunDir.y*p.y;
+        float fine = textureLod(uCausticTex, s/uCausticTile, lod).r;
+        float broad = textureLod(uCausticTex, mat2(.83,.56,-.56,.83)*s/(uCausticTile*4.3)+.37, 0.).r;
+        float f = fine*mix(1.,broad,.45);
+        return 1.25*f/(1.+.2*f);                                 // no single beam outshines the rest like a searchlight
+      }
+      // One tap of the whale's shadow; the lookup is scattered by the angular spread that waves give the sunlight.
+      float shadowTap(vec3 p, vec2 rnd){
+        vec3 q = (uShadowMat*vec4(p,1.)).xyz;
+        if(uShadowOn<.5 || any(greaterThan(abs(q-.5),vec3(.5)))) return 1.;
+        float spread = .004+.05*max(q.z-.18,0.), a = 6.2832*rnd.x;
+        return step(q.z, textureLod(uShadowTex, q.xy+spread*sqrt(rnd.y)*vec2(cos(a),sin(a)), 0.).r);
+      }
+
+      void main(){
+        vec4 v = uProjInv*vec4(vUv*2.-1., textureLod(tDepth,vUv,0.).r*2.-1., 1.); v.xyz /= v.w;
+        float dist = length(v.xyz), end = min(dist,REACH); vec3 cam = uCamWorld[3].xyz, dir = mat3(uCamWorld)*(v.xyz/dist);
+        float jitter = fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));   // interleaved gradient noise
+
+        // Share of the scattered light that is direct sun: all of the forward lobe, part of the diffuse remainder.
+        float mu = dot(dir,uSunDir), phase = .55*mix(.13,.95,pow(.5+.5*dir.y,1.7)) + .035*hgPhase(mu,.78) + .09*hgPhase(mu,.45);
+        vec3 sum = vec3(0.); float prev = 0.;
+        for(int i=0;i<STEPS;i++){
+          float f = (float(i)+1.)/float(STEPS), s1 = end*f*mix(f,1.,.45), ds = s1-prev, s = prev+ds*jitter; prev = s1;
+          vec3 p = cam+dir*s; if(p.y>-.02) break;
+          float depth = -p.y, lod = clamp(1.+log2(1.+depth*.09)+s*.035, 0., 5.);
+          float strength = 1.15*smoothstep(.2,3.,depth)*exp(-depth*.042);
+          float light = mix(1.,shafts(p,lod),strength)*mix(.35,1.,shadowTap(p, hash22(gl_FragCoord.xy+float(i)*7.1)));   // light scattered more than once fills the shadow
+          sum += (light-1.)*exp(-uC*s)*downwell(p.y)*ds;
+        }
+        vec3 L = uScat*phase*sum;
+
+        // Slow, faint changes in turbidity: layers of slightly milkier and clearer water, anchored in the world.
+        float haze = (fbm((cam+dir*min(end,13.))*vec3(.05,.13,.05)+uTime*.008,2)-.5)*(1.-exp(-end*.10))
+                   + (fbm((cam+dir*end)*vec3(.022,.07,.022)+40.,2)-.5)*(1.-exp(-end*.04));
+        L += .22*haze*waterInscatter(cam.y,dir,end);
+        o = vec4(L, dist);
+      }`, waterUniforms({ ...lens, uCamWorld: { value: new THREE.Matrix4() } }), { defines: { STEPS: quality.raySteps } });
+    // Smooths the jitter without letting light leak across silhouettes. Alpha carries the distance to the scene.
+    this.blur = new FullscreenPass(/* glsl */`
+      uniform sampler2D tIn; uniform vec2 uAxis; in vec2 vUv; out vec4 o;
+      void main(){
+        vec4 c = textureLod(tIn,vUv,0.); vec3 sum = c.rgb; float w = 1.; vec2 px = uAxis/vec2(textureSize(tIn,0));
+        for(int i=-4;i<=4;i++){ if(i==0) continue;
+          vec4 s = textureLod(tIn,vUv+px*float(i),0.); float k = exp(-float(i*i)*.11 - 12.*abs(log(s.a/c.a)));
+          sum += s.rgb*k; w += k; }
+        o = vec4(sum/w, c.a);
+      }`, { tIn: { value: null }, uAxis: { value: new THREE.Vector2() } });
+    // Back to full size: of the four nearest coarse texels, trust those that saw the same surface as this pixel.
+    this.upsample = new FullscreenPass(/* glsl */`
+      uniform sampler2D tIn, tDepth; uniform mat4 uProjInv; in vec2 vUv; out vec4 o;
+      void main(){
+        vec4 v = uProjInv*vec4(vUv*2.-1., textureLod(tDepth,vUv,0.).r*2.-1., 1.); float dist = length(v.xyz/v.w);
+        ivec2 size = textureSize(tIn,0); vec2 g = vUv*vec2(size)-.5, f = fract(g); ivec2 c = ivec2(floor(g)); vec4 sum = vec4(0.);
+        for(int i=0;i<4;i++){
+          ivec2 k = ivec2(i&1,i>>1); vec4 s = texelFetch(tIn, clamp(c+k,ivec2(0),size-1), 0);
+          vec2 b = mix(1.-f, f, vec2(k)); sum += vec4(s.rgb,1.)*(b.x*b.y+.01)/(.02+abs(log(s.a/dist)));
+        }
+        o = vec4(sum.rgb/sum.a, 1.);
+      }`, { ...lens, tIn: { value: this.a.texture } });
+  }
+  render(renderer, camera, depthTexture, width, height) {
+    const w = Math.max(1, Math.round(width * this.scale)), h = Math.max(1, Math.round(height * this.scale));
+    this.a.setSize(w, h); this.b.setSize(w, h); this.full.setSize(width, height);
+    const m = this.march.uniforms, f = this.blur.uniforms;
+    m.tDepth.value = depthTexture; m.uProjInv.value.copy(camera.projectionMatrixInverse); m.uCamWorld.value.copy(camera.matrixWorld);
+    this.march.render(renderer, this.a);
+    f.tIn.value = this.a.texture; f.uAxis.value.set(1, 0); this.blur.render(renderer, this.b);
+    f.tIn.value = this.b.texture; f.uAxis.value.set(0, 1); this.blur.render(renderer, this.a);
+    this.upsample.render(renderer, this.full);
+    return this.full.texture;
+  }
+}
+
+/* --------------------------------------------------------------- assembly ---- */
+
+function createOcean({ renderer, quality }) {
+  const chopTile = U.uCausticTile.value, anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  const chopSpectrum = oceanSpectrum(chopTile, OCEAN_CHOP_MODES, .33, OCEAN_BAND_SPLIT, 11);
+  const swellSpectrum = oceanSpectrum(OCEAN_SWELL_TILE, OCEAN_SWELL_MODES, OCEAN_BAND_SPLIT, 200, 5);
+  const chop = new OceanWaveField({ spectrum: chopSpectrum, tile: chopTile, modes: OCEAN_CHOP_MODES, res: quality.waveRes, anisotropy });
+  const swell = new OceanWaveField({ spectrum: swellSpectrum, tile: OCEAN_SWELL_TILE, modes: OCEAN_SWELL_MODES, res: 256, anisotropy });
+  const caustics = new OceanCaustics({ quality, spectrum: chopSpectrum, tile: chopTile });
+  const snow = createOceanSnow({ quality }), shadow = new OceanShadow(), rays = new OceanRays({ quality });
+  U.uCausticTex.value = caustics.texture;
+
+  const group = new THREE.Group();
+  group.add(createOceanSurface({ chop: chop.texture, swell: swell.texture, sky: oceanSkyMap(renderer), chopTile }), createOceanBackdrop(), snow.mesh);
+
+  return {
+    group,
+    update(t, dt, camera) {
+      U.uTime.value = t;
+      chop.update(renderer, t); swell.update(renderer, t); caustics.update(renderer, t);
+      snow.update(dt, camera);
+    },
+    renderShadow: whale => shadow.render(renderer, whale),
+    renderRays: (camera, depthTexture, width, height) => rays.render(renderer, camera, depthTexture, width, height),
+  };
+}
+
+/* ============================================================================
+   WHALE — adult humpback (Megaptera novaeangliae), 14 m
+   The animal is one implicit surface: lofted body sections, flippers, dorsal and
+   flukes joined by smooth unions, so every junction is flesh. Regular template
+   grids ("charts") are laid onto that surface, which gives clean edges, even
+   triangles and texture coordinates for free. Everything painted or skinned is a
+   function of the rest position, so charts that overlap agree and show no seam.
+   Rest frame: +X snout, +Y dorsal, +Z the whale's right, origin at the flippers.
+   ========================================================================== */
+
+// ---------------------------------------------------------------- small maths
+
+// Natural cubic spline through [x, y] knots as a lookup table. C2, so highlights glide without kinks.
+function whaleSpline(knots, samples = 1024) {
+  const n = knots.length, X = knots.map(k => k[0]), Y = knots.map(k => k[1]);
+  const m = new Float64Array(n), c = new Float64Array(n);
+  for (let i = 1; i < n - 1; i++) {
+    const h0 = X[i] - X[i - 1], h1 = X[i + 1] - X[i], p = 2 * (h0 + h1) - h0 * c[i - 1];
+    c[i] = h1 / p; m[i] = (6 * ((Y[i + 1] - Y[i]) / h1 - (Y[i] - Y[i - 1]) / h0) - h0 * m[i - 1]) / p;
+  }
+  for (let i = n - 2; i > 0; i--) m[i] -= c[i] * m[i + 1];
+  const x0 = X[0], x1 = X[n - 1], table = new Float64Array(samples + 2);
+  for (let s = 0, k = 0; s <= samples; s++) {
+    const x = x0 + (x1 - x0) * s / samples; while (k < n - 2 && x > X[k + 1]) k++;
+    const h = X[k + 1] - X[k], a = (X[k + 1] - x) / h, b = 1 - a;
+    table[s] = a * Y[k] + b * Y[k + 1] + ((a * a * a - a) * m[k] + (b * b * b - b) * m[k + 1]) * h * h / 6;
+  }
+  table[samples + 1] = table[samples];
+  return x => { const s = clamp((x - x0) / (x1 - x0)) * samples, i = s | 0; return table[i] + (table[i + 1] - table[i]) * (s - i); };
+}
+// 0..1 rounding of a blunt end: vertical tangent at t = 0, no curvature jump at t = 1.
+const whaleCap = t => t <= 0 ? 0 : t >= 1 ? 1 : Math.sqrt(1 - Math.pow(1 - t, 2.6));
+const whaleSmin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * h * k / 6; };
+const whaleGauss = x => Math.exp(-x * x);
+
+// Signed distance (first order) to the superellipse |x/a|^n + |y/b|^n = 1.
+function whaleSuperellipse(x, y, a, b, n) {
+  const u = Math.abs(x) / a, v = Math.abs(y) / b, un = Math.pow(u, n), vn = Math.pow(v, n), s = un + vn;
+  if (s < 1e-6) return -Math.min(a, b);
+  const r = Math.pow(s, 1 / n), gu = un / Math.max(u, 1e-9) / a, gv = vn / Math.max(v, 1e-9) / b;
+  return (r - 1) * s / (r * Math.sqrt(gu * gu + gv * gv));
+}
+
+// ------------------------------------------------------------------- anatomy
+
+// f = distance behind the snout tip / body length. Values in the tables are fractions of body length too.
+const WHALE_FLIPPER_F = .31;
+const whaleX = f => (WHALE_FLIPPER_F - f) * WHALE_LENGTH;
+const whaleF = x => WHALE_FLIPPER_F - x / WHALE_LENGTH;
+
+function whaleAnatomy() {
+  const L = WHALE_LENGTH;
+
+  // --- Lofted body. "Trunk" is everything behind the mouth corner and, ahead of it, the upper jaw.
+  const trunk = {
+    top:   whaleSpline([[0,.0125],[.03,.0175],[.06,.0240],[.10,.0335],[.14,.0435],[.18,.0525],[.22,.0590],[.26,.0670],[.31,.0775],[.36,.0860],[.42,.0915],[.48,.0918],[.55,.0868],[.62,.0780],[.70,.0650],[.78,.0510],[.86,.0378],[.90,.0300],[.92,.0232],[.94,.0130],[.955,.0060],[1,.0060]]),
+    bottom:whaleSpline([[0,-.018],[.06,-.020],[.12,-.022],[.15,-.036],[.18,-.060],[.21,-.086],[.24,-.1015],[.30,-.1130],[.36,-.1175],[.42,-.1170],[.50,-.1080],[.58,-.0925],[.66,-.0725],[.74,-.0540],[.82,-.0385],[.88,-.0275],[.91,-.0205],[.94,-.0110],[.955,-.0050],[1,-.0050]]),
+    width: whaleSpline([[0,.0300],[.03,.0385],[.06,.0465],[.10,.0560],[.14,.0655],[.18,.0750],[.22,.0845],[.27,.0935],[.32,.0988],[.38,.1005],[.44,.0980],[.50,.0915],[.58,.0770],[.66,.0595],[.74,.0430],[.82,.0280],[.88,.0185],[.93,.0140],[.955,.0100],[1,.0100]]),
+    waist: whaleSpline([[0,-.0050],[.05,-.0015],[.10,.0020],[.15,.0015],[.20,-.0050],[.25,-.0120],[.31,-.0180],[.38,-.0200],[.50,-.0160],[.60,-.0080],[.70,-.0020],[.80,.0020],[.88,.0030],[1,.0010]]), // height of the widest point
+    nTop:  whaleSpline([[0,2.5],[.08,2.9],[.16,2.8],[.22,2.4],[.32,2.15],[.50,2.05],[.70,1.85],[.85,1.75],[1,1.9]]),
+    nBot:  whaleSpline([[0,2],[.20,2.0],[.35,2.08],[.50,2.1],[.70,1.95],[.85,1.8],[1,1.9]]),
+  };
+  // --- Lower jaw and throat: wider than the upper jaw, wraps up around it, dives under the eye.
+  const jaw = {
+    bottom:whaleSpline([[0,-.0290],[.02,-.0390],[.04,-.0480],[.07,-.0595],[.10,-.0700],[.15,-.0850],[.20,-.0958],[.25,-.1000],[.36,-.1020]]),
+    width: whaleSpline([[0,.0340],[.03,.0460],[.06,.0560],[.10,.0668],[.14,.0758],[.18,.0825],[.21,.0850],[.25,.0820],[.36,.0740]]),
+    lip:   whaleSpline([[0,-.0050],[.05,-.0010],[.10,.0035],[.14,.0045],[.17,.0015],[.188,-.0060],[.205,-.0200],[.222,-.0380],[.25,-.0580],[.36,-.0600]]),
+  };
+  // --- Soft swellings, raised along the surface normal: [f, y, z, rx, ry, rz, height] in metres except f.
+  const swellings = [
+    [.166, .0500 * L, 0, .20, .30, .30, .085],   // splash guard in front of the blowholes
+    [.186, .0530 * L, 0, .42, .30, .26, .050],   // blowhole mound
+    [.016, -.0310 * L, 0, .24, .20, .26, .060],  // chin lump
+    [.632, .0760 * L, 0, .85, .35, .30, .130],  // fleshy step under the dorsal fin
+    [.212, .0050 * L, .0815 * L, .36, .22, .40, .040], // eye socket
+    [.208, .0150 * L, .0800 * L, .30, .085, .40, .020], // brow
+  ];
+  for (let i = 0; i < 9; i++) swellings.push([.715 + i * .0215, trunk.top(.715 + i * .0215) * L, 0, .085 + .02 * Math.sin(i * 2.4), .16, .14, .040 - .0022 * i]); // knuckles
+
+  // All section numbers at one station, so a whole ring can reuse them.
+  function section(f, s = {}) {
+    const tip = f - .006, capW = whaleCap(tip / .085), capH = whaleCap(tip / .030);
+    const waist = trunk.waist(f) * L;
+    s.f = f; s.waist = waist;
+    s.top = Math.max((trunk.top(f) * L - waist) * capH, 1e-3); s.bottom = Math.max((waist - trunk.bottom(f) * L) * capH, 1e-3);
+    s.width = Math.max(trunk.width(f) * L * capW, 1e-3); s.nTop = trunk.nTop(f); s.nBot = trunk.nBot(f);
+    s.before = Math.max(-tip, 0) * L;                         // metres ahead of the upper jaw's tip
+    s.after = Math.max(f - .955, 0) * L;                      // metres behind the end of the tailstock
+    s.jawOn = f < .36;
+    if (s.jawOn) {
+      const jw = whaleCap(f / .095), jh = whaleCap(f / .035), roll = .027 * L; // roll: height of the rounded lip
+      s.jawWaist = lerp(-.0145 * L, jaw.lip(f) * L - .60 * roll, smooth(0, .05, f));
+      s.jawTop = Math.max(roll * jh, 1e-3); s.jawBottom = Math.max((s.jawWaist - jaw.bottom(f) * L) * jh, 1e-3);
+      s.jawWidth = Math.max(jaw.width(f) * L * jw, 1e-3);
+      s.jawFade = smooth(.23, .33, f) * .40;                  // the jaw sinks into the trunk behind the head
+      s.lipBlend = lerp(.045, .36, smooth(.172, .235, f));      // crisp lip in front, soft cheek behind
+    }
+    s.ridge = .035 * smooth(.012, .05, f) * (1 - smooth(.13, .17, f)); // median ridge on the rostrum
+    s.bumps = swellings.filter(b => Math.abs(whaleX(b[0]) - whaleX(f)) < 2.6 * b[3]);
+    return s;
+  }
+  const upperJaw = (s, y, z) => whaleSuperellipse(z, y - s.waist, s.width, y > s.waist ? s.top : s.bottom, y > s.waist ? s.nTop : s.nBot) + s.before;
+  const lowerJaw = (s, y, z) => whaleSuperellipse(z, y - s.jawWaist, s.jawWidth, y > s.jawWaist ? s.jawTop : s.jawBottom, y > s.jawWaist ? 2.4 : 2.12) + s.jawFade;
+
+  // Distance to the body inside one section plane (z >= 0; the body is mirror-symmetric).
+  function sectionDistance(s, y, z) {
+    let d = upperJaw(s, y, z);
+    if (s.jawOn) d = whaleSmin(d, lowerJaw(s, y, z), s.lipBlend);
+    if (s.ridge > 0 && y > s.waist) d -= s.ridge * whaleGauss(z / .075);
+    const x = whaleX(s.f);
+    for (const b of s.bumps) d -= b[6] * whaleGauss((x - whaleX(b[0])) / b[3]) * whaleGauss((y - b[1]) / b[4]) * whaleGauss((z - b[2]) / b[5]);
+    return d + s.after;
+  }
+  const scratch = {};
+  const bodyDistance = (x, y, z) => sectionDistance(section(whaleF(x), scratch), y, Math.abs(z));
+
+  // --- Fins: lens-shaped blades. a = metres along the span, lead/trail = chordwise edges, thick = half thickness.
+  // The profile is thickest near the leading edge: half thickness * sqrt(1-e^2) * (1 - taper*e), e = -1 lead .. +1 trail.
+  function fin(o) {
+    const S = new THREE.Vector3(...o.span).normalize(), C = new THREE.Vector3(...o.chord), N = new THREE.Vector3();
+    C.addScaledVector(S, -C.dot(S)).normalize(); N.crossVectors(S, C).multiplyScalar(o.flip ? -1 : 1);
+    const at = new THREE.Vector3(...o.origin), knob = o.knob || (() => 0), arch = o.arch || (() => 0);
+    const body = { ...o, S, C, N, at, knob, arch };
+    const thickAt = (a, e) => Math.max(o.thick(a) * (1 - o.taper(a) * e + knob(a) * Math.max(-e, 0) ** 2), 5e-4);
+    body.point = (a, angle, out) => {           // point on the blade's own surface
+      const l = o.lead(a), t = o.trail(a), e = -Math.cos(angle);
+      return out.copy(at).addScaledVector(S, a).addScaledVector(C, (l + t) / 2 + e * (t - l) / 2)
+        .addScaledVector(N, arch(a) + thickAt(a, e) * Math.sin(angle));
+    };
+    body.local = (x, y, z, out) => {            // -> [a, e, height above the blade's mid surface]
+      x -= at.x; y -= at.y; z -= at.z;
+      const a = x * S.x + y * S.y + z * S.z, ac = clamp(a, o.from, o.to), l = o.lead(ac), t = o.trail(ac);
+      out[0] = a; out[1] = (x * C.x + y * C.y + z * C.z - (l + t) / 2) / Math.max((t - l) / 2, 1e-3); out[2] = x * N.x + y * N.y + z * N.z - arch(ac);
+      return out;
+    };
+    const q = [0, 0, 0];
+    body.distance = (x, y, z) => {
+      body.local(x, y, z, q); const ac = clamp(q[0], o.from, o.to), half = Math.max((o.trail(ac) - o.lead(ac)) / 2, 1e-3);
+      const e = clamp(q[1], -1, 1), h = thickAt(ac, e), v = q[2] / h, r = Math.hypot(q[1], v), up = Math.abs(q[2]);
+      const lens = r < 1e-4 ? -h : r * (r - 1) / Math.hypot(q[1] / half, v / h);                              // good on the thick part
+      const edge = q[1] < 1 ? up - h * Math.sqrt(1 - e * e) : Math.hypot((q[1] - 1) * half, up);             // good around the thin trailing edge
+      return lerp(lens, edge, smooth(.6, 1, q[1])) + Math.max(Math.abs(q[0] - ac) - .02, 0);
+    };
+    return body;
+  }
+
+  // Flipper: 4.3 m free length. Knobs on the leading edge; the 1st (wrist) and 4th are the big ones.
+  const span = 4.3, rnd = mulberry(11);
+  const knobs = [[.27,.092,.050],[.355,.050,.036],[.43,.056,.035],[.515,.082,.042],[.60,.048,.033],[.675,.050,.031],[.745,.040,.029],[.81,.040,.027],[.87,.030,.025],[.925,.024,.022]];
+  const knob = u => knobs.reduce((s, [c, h, w]) => s + h * whaleGauss((u - c) / w * 1.25), 0);
+  const scallop = whaleSpline(Array.from({ length: 23 }, (_, i) => [i / 22, (rnd() - .5) * .030 * smooth(.2, .5, i / 22)]));
+  const flipLead = whaleSpline([[-.12,.03],[0,.010],[.15,-.020],[.30,-.020],[.50,.065],[.70,.175],[.85,.280],[1,.400]]);
+  const flipTrail = whaleSpline([[-.12,.66],[0,.700],[.12,.800],[.25,.875],[.40,.865],[.55,.840],[.70,.810],[.85,.785],[1,.780]]);
+  const flipMid = u => (flipLead(u) + flipTrail(u)) / 2, flipTip = u => whaleCap((1 - u) / .11);
+  const flipThick = whaleSpline([[-.12,.150],[0,.135],[.12,.105],[.30,.080],[.50,.058],[.75,.038],[1,.024]]);
+  const flipper = fin({
+    origin: [.36, -.052 * L, .083 * L], span: [-.40, -.36, .84], chord: [-1, -.10, 0], flip: true, from: -.5, to: span, taper: a => lerp(.30, .62, smooth(.1, 1.2, a)), blend: .42,
+    lead:  a => { const u = a / span, m = flipMid(u); return m + (flipLead(u) - knob(u) - m) * flipTip(u); },
+    trail: a => { const u = a / span, m = flipMid(u); return m + (flipTrail(u) + scallop(u) - m) * flipTip(u); },
+    thick: a => flipThick(a / span) * flipTip(a / span), knob: a => knob(a / span) * 6, arch: a => -.30 * Math.max(a / span, 0) ** 2,
+  });
+
+  // Dorsal: 30 cm, stubby, slightly hooked.
+  const dorTip = u => whaleCap((1 - u) / .35);
+  const dorLead = whaleSpline([[-.8,-.10],[0,.020],[.4,.150],[.75,.300],[1,.450]]), dorTrail = whaleSpline([[-.8,.80],[0,.660],[.4,.560],[.75,.530],[1,.555]]);
+  const dorsal = fin({
+    origin: [whaleX(.632), .0762 * L + .075, 0], span: [0, 1, 0], chord: [-1, 0, 0], from: -.25, to: .30, taper: a => .55, blend: .26,
+    lead:  a => { const u = a / .30, m = (dorLead(u) + dorTrail(u)) / 2; return m + (dorLead(u) - m) * dorTip(u); },
+    trail: a => { const u = a / .30, m = (dorLead(u) + dorTrail(u)) / 2; return m + (dorTrail(u) - m) * dorTip(u); },
+    thick: a => lerp(.085, .030, clamp(a / .30)) * dorTip(a / .30),
+  });
+
+  // Flukes: one blade from tip to tip; a = signed distance from the midline.
+  const half = 2.2, serration = whaleSpline(Array.from({ length: 45 }, (_, i) => [i / 44 * 2 - 1, (rnd() - .55) * .060 * smooth(.05, .16, Math.abs(i / 22 - 1))]), 2048);
+  const fluLead = whaleSpline([[0,0],[.10,.035],[.25,.130],[.45,.340],[.65,.620],[.82,.920],[.93,1.170],[1,1.400]]);
+  const fluTrail = whaleSpline([[0,.880],[.025,1.020],[.07,1.160],[.16,1.235],[.32,1.235],[.50,1.215],[.68,1.250],[.84,1.350],[.95,1.455],[1,1.500]]);
+  const fluThick = whaleSpline([[0,.150],[.12,.120],[.3,.078],[.6,.042],[1,.016]]), fluTip = u => whaleCap((1 - u) / .10);
+  const fluke = fin({
+    origin: [whaleX(.912), .001 * L, 0], span: [0, 0, 1], chord: [-1, 0, 0], flip: true, from: -half, to: half, taper: a => .66, blend: .40,
+    lead:  a => { const u = Math.abs(a) / half, m = lerp(fluLead(u), fluTrail(u), .72); return m + (fluLead(u) - m) * fluTip(u); },
+    trail: a => { const u = Math.abs(a) / half, m = lerp(fluLead(u), fluTrail(u), .72); return m + (fluTrail(u) + serration(a / half) - m) * fluTip(u); },
+    thick: a => fluThick(Math.abs(a) / half) * fluTip(Math.abs(a) / half), arch: a => .10 * (a / half) ** 2,
+  });
+
+  // The whole animal near one fin (z >= 0 side for the flippers).
+  const union = (x, y, z, f) => whaleSmin(bodyDistance(x, y, z), f.distance(x, y, z), f.blend);
+  return { knobs: knobs.map(k => k[0]), trunk, jaw, section, sectionDistance, upperJaw, lowerJaw, bodyDistance, flipper, dorsal, fluke, union, flipperSpan: span, flukeHalf: half };
+}
+
+// ------------------------------------------------------------------ geometry
+
+// Bone palette: a spine from snout to flukes, then a short chain out along each flipper and each fluke blade.
+const WHALE_BONES = { spine: 28, flipper: 7, fluke: 4, x0: whaleX(0), step: WHALE_LENGTH / 27 };
+WHALE_BONES.flipR = WHALE_BONES.spine; WHALE_BONES.flipL = WHALE_BONES.flipR + WHALE_BONES.flipper;
+WHALE_BONES.flukeR = WHALE_BONES.flipL + WHALE_BONES.flipper; WHALE_BONES.flukeL = WHALE_BONES.flukeR + WHALE_BONES.fluke;
+WHALE_BONES.count = WHALE_BONES.flukeL + WHALE_BONES.fluke;
+
+// Where each chart lives in the texture atlas, in texels of a 4096 atlas. 32 texels around each are gutter.
+const WHALE_ATLAS = 4096, WHALE_CHARTS = {
+  body: [32, 32, 4064, 2528], flipperR: [32, 2592, 2016, 3168], flipperL: [2080, 2592, 4064, 3168],
+  fluke: [32, 3232, 2848, 4064], dorsal: [2912, 3232, 3424, 4064], eyeR: [3488, 3232, 4064, 3616], eyeL: [3488, 3680, 4064, 4064],
+};
+// Per-vertex data of a chart; the baker and the live mesh pick what they need.
+const WHALE_CHANNELS = { rest: 3, normal: 3, body: 4, blade: 3, mix: 2, live: 2, joint: 4, weight: 4 };
+
+function whaleCharts(A, detail) {
+  const L = WHALE_LENGTH, { section, sectionDistance, upperJaw, lowerJaw, bodyDistance, flipper, dorsal, fluke } = A;
+  const charts = {}, v = new THREE.Vector3(), g = new THREE.Vector3(), q = [0, 0, 0];
+
+  function makeChart(name, nu, nv, wrap) {
+    const c = { name, nu, nv, wrap, rect: WHALE_CHARTS[name], hidden: new Uint8Array(nu * nv) };
+    for (const k in WHALE_CHANNELS) c[k] = new Float32Array(nu * nv * WHALE_CHANNELS[k]);
+    return charts[name] = c;
+  }
+  // Finite-difference gradient of a distance function, normalised into `out`.
+  function gradient(fn, x, y, z, h, out) {
+    return out.set(fn(x + h, y, z) - fn(x - h, y, z), fn(x, y + h, z) - fn(x, y - h, z), fn(x, y, z + h) - fn(x, y, z - h)).normalize();
+  }
+  // Newton steps along the gradient onto the zero level of fn.
+  function project(fn, p, steps = 7) {
+    for (let i = 0; i < steps; i++) {
+      const d = fn(p.x, p.y, p.z); if (Math.abs(d) < 2e-4) break;
+      const h = .004; g.set(fn(p.x + h, p.y, p.z) - d, fn(p.x, p.y + h, p.z) - d, fn(p.x, p.y, p.z + h) - d).divideScalar(h);
+      p.addScaledVector(g, -d / Math.max(g.lengthSq(), .3) * .9);
+    }
+  }
+
+  // --- Body: rings of vertices, one row pinned to the mouth line so the lip stays a clean edge.
+  const rows1 = Math.round(54 * detail), rows2 = Math.round(38 * detail), J = rows1 + rows2;    // belly->lip, lip->back
+  const spacing = whaleSpline([[0,.016],[.03,.024],[.20,.027],[.27,.040],[.36,.062],[.56,.072],[.62,.050],[.74,.055],[.86,.055],[.92,.030],[.955,.030]]);
+  const stations = (() => {
+    const N = 4000, end = .9548, cum = [0]; let prev = 0;
+    for (let i = 1; i <= N; i++) {
+      const f = i / N * end, r = A.jaw.width(Math.min(f, .36)) * L * whaleCap(f / .095), dr = f < .1 ? r - prev : 0; prev = r;
+      cum.push(cum[i - 1] + Math.hypot(end / N * L, dr) / spacing(f) * detail);
+    }
+    const count = Math.round(cum[N]), out = [0];
+    for (let i = 1, k = 0; i <= count; i++) { const want = i / count * cum[N]; while (k < N - 1 && cum[k + 1] < want) k++; out.push((k + (want - cum[k]) / (cum[k + 1] - cum[k])) / N * end); }
+    return out;
+  })();
+  const body = makeChart('body', stations.length, 2 * J + 1, true);
+  const M = 112, ry = new Float64Array(M + 1), rz = new Float64Array(M + 1), arc = new Float64Array(M + 1), sA = {}, sB = {}, sC = {};
+  const mouthArc = new Float64Array(stations.length);
+
+  stations.forEach((f, i) => {
+    const s = section(f, sA), h = Math.min(.0008, f * .3), sF = section(f - h, sB), sA2 = section(f + h, sC), x = whaleX(f);
+    const cy = s.jawOn ? (Math.max(s.waist + s.top, s.jawWaist + s.jawTop) + s.jawWaist - s.jawBottom) / 2 : s.waist;
+    // Outline of the section by bisection along rays, then its arc length.
+    for (let m = 0; m <= M; m++) {
+      const an = (m / M - .5) * Math.PI, ca = Math.cos(an), sa = Math.sin(an); let lo = 0, hi = 1.9;
+      for (let k = 0; k < 15; k++) { const r = (lo + hi) / 2; if (sectionDistance(s, cy + sa * r, ca * r) < 0) lo = r; else hi = r; }
+      ry[m] = cy + sa * lo; rz[m] = ca * lo; arc[m] = m ? arc[m - 1] + Math.hypot(ry[m] - ry[m - 1], rz[m] - rz[m - 1]) : 0;
+    }
+    let lip = .57 * arc[M];                    // arc length at which the pinned row sits
+    if (f < .20) for (let m = M; m > 0; m--) {
+      const a = upperJaw(s, ry[m], rz[m]) - lowerJaw(s, ry[m], rz[m]), b = upperJaw(s, ry[m - 1], rz[m - 1]) - lowerJaw(s, ry[m - 1], rz[m - 1]);
+      if (a <= 0 && b > 0) { lip = lerp(lerp(arc[m], arc[m - 1], a / (a - b)), lip, smooth(.165, .20, f)); break; }
+    }
+    mouthArc[i] = lip;
+    for (let j = 0, m = 0; j <= J; j++) {
+      const lower = j <= rows1, t = lower ? j / rows1 : (j - rows1) / rows2;
+      const want = lower ? lip * (t + .10 * Math.sin(t * Math.PI)) : lip + (arc[M] - lip) * (t - .10 * Math.sin(t * Math.PI)); // denser near the lip
+      while (m < M - 1 && arc[m + 1] < want) m++;
+      const k = clamp((want - arc[m]) / Math.max(arc[m + 1] - arc[m], 1e-9));
+      let y = lerp(ry[m], ry[m + 1], k), z = lerp(rz[m], rz[m + 1], k); const e = 1e-3;
+      for (let it = 0; it < 2 && i; it++) {
+        const d = sectionDistance(s, y, z), dy = (sectionDistance(s, y + e, z) - d) / e, dz = (sectionDistance(s, y, z + e) - d) / e, w = d / Math.max(dy * dy + dz * dz, .2);
+        y -= w * dy; z = Math.max(z - w * dz, 0);
+      }
+      if (j === 0 || j === J) z = 0;
+      const o = (i * body.nv + j) * 3;
+      if (i) v.set(sectionDistance(sF, y, z) - sectionDistance(sA2, y, z), 0, 0).divideScalar(2 * h * L);
+      else v.set(1, 0, 0);
+      if (i) { v.y = (sectionDistance(s, y + e, z) - sectionDistance(s, y - e, z)) / (2 * e); v.z = j % J ? (sectionDistance(s, y, z + e) - sectionDistance(s, y, z - e)) / (2 * e) : 0; }
+      v.normalize(); body.rest.set([x, y, z], o); body.normal.set([v.x, v.y, v.z], o);
+    }
+  });
+  // Pull the body up onto the fins where they join, and hide what ends up inside them.
+  const joints = [[flipper, .20, .44, .055], [dorsal, .58, .74, .030], [fluke, .84, 1, .040]];
+  const near = (x, fn) => { const f = whaleF(x); for (const j of joints) if (f > j[1] && f < j[2]) return fn(j[0], j[3]); };
+  for (let i = 1; i < body.nu; i++) for (let j = 0; j <= J; j++) {
+    const o = (i * body.nv + j) * 3; v.fromArray(body.rest, o);
+    near(v.x, (fin, margin) => {
+      const d = fin.distance(v.x, v.y, v.z); if (d > fin.blend) return;
+      if (d < -margin) body.hidden[i * body.nv + j] = 1;
+      const fn = (x, y, z) => A.union(x, y, z, fin);
+      project(fn, v); if (j % J === 0) v.z = 0;
+      gradient(fn, v.x, v.y, v.z, .004, g); if (j % J === 0) { g.z = 0; g.normalize(); }
+      v.toArray(body.rest, o); g.toArray(body.normal, o);
+    });
+  }
+  for (let i = 0; i < body.nu; i++) for (let j = 0; j < J; j++) {           // mirror right side to left
+    const a = i * body.nv + j, b = i * body.nv + 2 * J - j;
+    for (const k of ['rest', 'normal']) { body[k][b * 3] = body[k][a * 3]; body[k][b * 3 + 1] = body[k][a * 3 + 1]; body[k][b * 3 + 2] = -body[k][a * 3 + 2]; }
+    body.hidden[b] = body.hidden[a];
+  }
+
+  // --- Fins: rows along the span, a closed loop around each blade.
+  function blade(name, fin, rowsAt, loop) {
+    const c = makeChart(name, rowsAt.length, loop + 1, true), margin = joints.find(j => j[0] === fin)[3];
+    const fn = (x, y, z) => A.union(x, y, z, fin);
+    rowsAt.forEach((a, i) => {
+      for (let j = 0; j <= loop; j++) {
+        const o = i * c.nv + j; fin.point(a, (j % loop) / loop * 2 * Math.PI, v);
+        if (fin !== fluke || Math.abs(a) < .9) {
+          const d = bodyDistance(v.x, v.y, v.z); if (d < -margin) c.hidden[o] = 1;
+          if (d < fin.blend) project(fn, v);
+          gradient(fn, v.x, v.y, v.z, .003, g);
+        } else gradient(fin.distance, v.x, v.y, v.z, .002, g);
+        v.toArray(c.rest, o * 3); g.toArray(c.normal, o * 3);
+      }
+      // The blade closes to a point at a tip: give that row one shared normal along the span.
+      if (a === fin.to || (fin === fluke && a === fin.from)) for (let j = 0; j <= loop; j++) g.copy(fin.S).multiplyScalar(Math.sign(a)).toArray(c.normal, (i * c.nv + j) * 3);
+    });
+    return c;
+  }
+  const tipRows = (from, to, n) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return i === n ? to : from + (to - from) * (t + (t - t * t) * .12); }); // slightly denser toward the tip
+  const flipR = blade('flipperR', flipper, tipRows(-.30, flipper.to, Math.round(118 * detail)), Math.round(34 * detail) & ~1);
+  const fluN = Math.round(76 * detail), fluRows = Array.from({ length: fluN + 1 }, (_, i) => { const t = i / fluN; return i === fluN ? A.flukeHalf : A.flukeHalf * (t * t * .25 + t * .75 + (t - t * t) * .10 * t); });
+  blade('fluke', fluke, [...fluRows.slice(1).reverse().map(a => -a), ...fluRows], Math.round(38 * detail) & ~1);
+  blade('dorsal', dorsal, tipRows(-.14, dorsal.to, Math.round(22 * detail)), Math.round(26 * detail) & ~1);
+  const flipL = makeChart('flipperL', flipR.nu, flipR.nv, true);
+  for (const k of ['rest', 'normal']) { flipL[k].set(flipR[k]); for (let o = 2; o < flipL[k].length; o += 3) flipL[k][o] *= -1; }
+  flipL.hidden.set(flipR.hidden);
+
+  // --- Eye: a small patch of head with its own, much sharper, piece of texture.
+  const eye = new THREE.Vector3(whaleX(.214), .004 * L, 0), sideZ = (x, y) => { let lo = 0, hi = 2; const s = section(whaleF(x), sA); for (let k = 0; k < 16; k++) { const z = (lo + hi) / 2; if (sectionDistance(s, y, z) < 0) lo = z; else hi = z; } return lo; };
+  eye.z = sideZ(eye.x, eye.y);
+  const EX = .42, EY = .28;
+  for (const [name, side] of [['eyeR', 1], ['eyeL', -1]]) {
+    const c = makeChart(name, Math.round(34 * detail), Math.round(24 * detail), false);
+    for (let i = 0; i < c.nu; i++) for (let j = 0; j < c.nv; j++) {
+      const x = eye.x + EX * (1 - 2 * i / (c.nu - 1)), y = eye.y + EY * (2 * j / (c.nv - 1) - 1), z = sideZ(x, y), o = (i * c.nv + j) * 3;
+      gradient(bodyDistance, x, y, z, .008, g); c.rest.set([x, y, z * side], o); c.normal.set([g.x, g.y, g.z * side], o);
+    }
+  }
+  for (let o = 0; o < body.hidden.length; o++) {
+    const dx = Math.abs(body.rest[o * 3] - eye.x), dy = Math.abs(body.rest[o * 3 + 1] - eye.y);
+    if (dx < EX - .05 && dy < EY - .05 && Math.abs(body.rest[o * 3 + 2]) > .4) body.hidden[o] = 1;
+  }
+
+  // --- Everything the painter and the skeleton need, as functions of the rest position only.
+  const pleatAxis = whaleSpline([[0,-.018],[.10,-.012],[.20,-.012],[.31,-.018],[.45,-.018],[.60,-.008],[1,0]]);                 // height the pleats fan out from
+  const pleatTop = whaleSpline([[0,-.014],[.05,-.021],[.10,-.026],[.15,-.033],[.20,-.044],[.26,-.057],[.32,-.066],[.42,-.071],[.52,-.073],[.60,-.070]]); // height of the topmost pleat
+  const s = {};
+  for (const c of Object.values(charts)) for (let o = 0; o < c.nu * c.nv; o++) {
+    const x = c.rest[o * 3], y = c.rest[o * 3 + 1], z = c.rest[o * 3 + 2], az = Math.abs(z), f = whaleF(x); section(f, s);
+    const cy = s.jawOn ? lerp(s.jawWaist, s.waist, smooth(.16, .34, f)) : s.waist, hb = cy - Math.min(s.waist - s.bottom, s.jawOn ? s.jawWaist - s.jawBottom : 9), w = s.jawOn ? Math.max(s.jawWidth, s.width) : s.width;
+    const angle = Math.atan2((y - cy) / Math.max(hb, .02), az / Math.max(w, .02)) / (Math.PI / 2);      // -1 belly .. 0 waist .. 1 back
+    const axisY = pleatAxis(f) * L, depth = Math.max(axisY - Math.min(s.waist - s.bottom, s.jawOn ? s.jawWaist - s.jawBottom : 0), .02);
+    const pleat = Math.atan2(az / Math.max(w, .02), (axisY - y) / depth) / Math.max(Math.acos(clamp((axisY - pleatTop(f) * L) / depth, 0, .9)), .45);  // 0 midline .. 1 topmost pleat
+    const mouth = f < .26 ? upperJaw(s, y, az) - lowerJaw(s, y, az) : -1;
+    c.body.set([f, pleat * (z < 0 ? -1 : 1), mouth, angle], o * 4);
+
+    const fin = f > .7 ? fluke : f > .5 ? dorsal : flipper, d = fin.distance(x, y, fin === fluke ? z : az); fin.local(x, y, fin === fluke ? z : az, q);
+    const a = q[0], onFin = 1 - smooth(.03, .30, d), len = fin === fluke ? A.flukeHalf : fin.to;
+    let wf = 0, wk = 0;
+    if (fin === flipper) wf = onFin * smooth(.02, .75, a); else if (fin === fluke) wk = onFin * smooth(.10, .60, Math.abs(a));
+    c.blade.set([a / len, clamp(q[1], -1, 1), q[2]], o * 3); c.mix.set([wf, wk], o * 2);
+
+    // Ambient occlusion from the joined shape, and how much light leaks through a thin blade.
+    let occ = 0;
+    if (d < 1.6) for (const [h, k] of [[.10, .2], [.28, .3], [.65, .3], [1.3, .2]]) {
+      const px = x + c.normal[o * 3] * h, py = y + c.normal[o * 3 + 1] * h, pz = z + c.normal[o * 3 + 2] * h, m = fin === fluke ? pz : Math.abs(pz);
+      occ += k * clamp(1 - Math.min(bodyDistance(px, py, pz), fin.distance(px, py, m)) / h);
+    }
+    const ac = clamp(a, fin.from, fin.to), e = clamp(q[1], -1, 1), thick = 2 * fin.thick(ac) * (1 - fin.taper(ac) * e) * Math.sqrt(Math.max(1 - e * e, 0));
+    c.live.set([1 - .85 * occ, d < .02 ? Math.exp(-thick / .035) : 0], o * 2);
+
+    // Skinning: the spine bone pair by x, handed over to the fin's own chain across a wide soft root.
+    const B = WHALE_BONES, chain = wf > wk, wFin = Math.max(wf, wk), n = chain ? B.flipper : B.fluke;
+    const t = clamp((B.x0 - x) / B.step, 0, B.spine - 1.001), i = t | 0, u = clamp(Math.abs(a) / len, 0, .999) * (n - 1), k = u | 0;
+    const first = chain ? (z > 0 ? B.flipR : B.flipL) : (z > 0 ? B.flukeR : B.flukeL);
+    c.joint.set([i, i + 1, first + k, first + k + 1], o * 4);
+    c.weight.set([(1 - (t - i)) * (1 - wFin), (t - i) * (1 - wFin), (1 - (u - k)) * wFin, (u - k) * wFin], o * 4);
+  }
+  return { charts, body: { J, rows1, mouthArc }, eye };
+}
+
+// Skin bumps on the head: rows along the rostral ridge, the edges of the upper jaw and the lower jaw.
+// Returned as [x, y, z, radius]; a bump is a soft dome of height .36 * radius.
+const WHALE_BUMP_HEIGHT = .25, WHALE_MAX_BUMPS = 96;
+function whaleTubercles(charts, info) {
+  const c = charts.body, rnd = mulberry(5), out = [];
+  const jitter = k => (rnd() - .5) * 2 * k;
+  // Point on ring f, `metres` of skin away from the mouth line (+ up, - down).
+  function onSkin(f, metres, side) {
+    let i = 1; while (i < c.nu - 2 && whaleF(c.rest[i * c.nv * 3]) < f) i++;
+    let j = info.rows1, left = Math.abs(metres); const dir = metres > 0 ? 1 : -1, at = k => (i * c.nv + k) * 3;
+    while (left > 0 && j + dir >= 0 && j + dir <= info.J) { const a = at(j), b = at(j + dir); left -= Math.hypot(c.rest[a + 1] - c.rest[b + 1], c.rest[a + 2] - c.rest[b + 2]); j += dir; }
+    return [c.rest[at(j)], c.rest[at(j) + 1], c.rest[at(j) + 2] * side];
+  }
+  const add = (p, r) => out.push(new THREE.Vector4(p[0], p[1], p[2], r));
+  for (let k = 0; k < 7; k++) add(onSkin(.024 + k * .0205 + jitter(.003), 9, jitter(1)), .072 + jitter(.014));
+  for (const side of [1, -1]) {
+    for (let k = 0; k < 13; k++) add(onSkin(.016 + k * .0122 + jitter(.005), .13 + jitter(.045), side), .058 + jitter(.024));
+    for (let k = 0; k < 6; k++) add(onSkin(.034 + k * .023 + jitter(.006), .33 + k * .012 + jitter(.05), side), .055 + jitter(.012));
+    for (let k = 0; k < 13; k++) add(onSkin(.010 + k * .0118 + jitter(.005), -.24 - .010 * k + jitter(.08), side), .054 + jitter(.024));
+    for (let k = 0; k < 5; k++) add(onSkin(.014 + k * .012 + jitter(.004), -.50 + jitter(.10), side), .052 + jitter(.012));
+  }
+  return out;
+}
+const whaleDome = (d, r) => d < r ? WHALE_BUMP_HEIGHT * r * (1 - (d / r) ** 2) ** 2 : 0;
+
+// Joins the charts into the mesh that is drawn.
+function whaleMesh(charts, bumps) {
+  const list = Object.values(charts), count = list.reduce((n, c) => n + c.nu * c.nv, 0);
+  const data = { position: new Float32Array(count * 3), normal: new Float32Array(count * 3), uv: new Float32Array(count * 2), aLive: new Float32Array(count * 2), aJoint: new Uint8Array(count * 4), aWeight: new Float32Array(count * 4) };
+  const index = []; let base = 0;
+  for (const c of list) {
+    const [u0, v0, u1, v1] = c.rect, n = c.nu * c.nv, head = c.name === 'body' || c.name.startsWith('eye');
+    data.normal.set(c.normal, base * 3); data.aLive.set(c.live, base * 2); data.aJoint.set(c.joint, base * 4); data.aWeight.set(c.weight, base * 4);
+    for (let i = 0, o = 0; i < c.nu; i++) for (let j = 0; j < c.nv; j++, o++) {
+      const x = c.rest[o * 3], y = c.rest[o * 3 + 1], z = c.rest[o * 3 + 2]; let h = 0;
+      if (head && x > whaleX(.2)) for (const b of bumps) h += whaleDome(Math.hypot(x - b.x, y - b.y, z - b.z), b.w);
+      data.position.set([x + c.normal[o * 3] * h, y + c.normal[o * 3 + 1] * h, z + c.normal[o * 3 + 2] * h], (base + o) * 3);
+      data.uv.set([(u0 + (u1 - u0) * i / (c.nu - 1)) / WHALE_ATLAS, (v0 + (v1 - v0) * j / (c.nv - 1)) / WHALE_ATLAS], (base + o) * 2);
+    }
+    // Which way round do this chart's triangles face? Ask one in the middle.
+    const m = (c.nu >> 1) * c.nv + (c.nv >> 2), P = k => new THREE.Vector3().fromArray(c.rest, k * 3);
+    const flip = P(m + c.nv).sub(P(m)).cross(P(m + 1).sub(P(m))).dot(new THREE.Vector3().fromArray(c.normal, m * 3)) < 0;
+    for (let i = 0; i < c.nu - 1; i++) for (let j = 0; j < c.nv - 1; j++) {
+      const a = i * c.nv + j, b = a + c.nv, d = a + 1, e = b + 1;
+      for (const [p, q, r] of [[a, b, e], [a, e, d]]) if (!(c.hidden[p] && c.hidden[q] && c.hidden[r])) index.push(base + p, base + (flip ? r : q), base + (flip ? q : r));
+    }
+    base += n;
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [k, size] of [['position', 3], ['normal', 3], ['uv', 2], ['aLive', 2], ['aJoint', 4], ['aWeight', 4]]) g.setAttribute(k, new THREE.BufferAttribute(data[k], size));
+  g.setIndex(index); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(whaleX(.5), 0, 0), 9.5);
+  return g;
+}
+
+// ---------------------------------------------------------------------- skin
+
+// The same charts flattened into texture space. Each is continued a little past its border (around
+// the seam, or by repeating the last row) so mip levels never pull in the empty gutter.
+function whaleBakeGeometry(charts) {
+  const pad = [30, 15, 0], keys = { aRest: 'rest', aNormal: 'normal', aBody: 'body', aBlade: 'blade', aMix: 'mix' };
+  const data = {}, index = []; for (const k in keys) data[k] = []; data.position = [];
+  for (const c of Object.values(charts)) {
+    const [u0, v0, u1, v1] = c.rect, cu = (u1 - u0) / (c.nu - 1), cv = (v1 - v0) / (c.nv - 1), base = data.position.length / 3;
+    const line = (n, cell) => [...pad.map(p => -p / cell), ...Array.from({ length: n - 2 }, (_, i) => i + 1), ...[...pad].reverse().map(p => n - 1 + p / cell)];
+    const I = line(c.nu, cu), J = line(c.nv, cv), wrap = j => c.wrap ? ((j % (c.nv - 1)) + c.nv - 1) % (c.nv - 1) : clamp(j, 0, c.nv - 1);
+    for (const i of I) for (const j of J) {
+      const row = clamp(i, 0, c.nu - 1), j0 = Math.floor(j), t = j - j0, a = row * c.nv + (j === c.nv - 1 ? j : wrap(j0)), b = row * c.nv + wrap(j0 + 1);
+      data.position.push((u0 + i * cu) / WHALE_ATLAS * 2 - 1, (v0 + j * cv) / WHALE_ATLAS * 2 - 1, 0);
+      for (const k in keys) { const src = c[keys[k]], n = WHALE_CHANNELS[keys[k]]; for (let q = 0; q < n; q++) data[k].push(t ? lerp(src[a * n + q], src[b * n + q], t) : src[a * n + q]); }
+    }
+    for (let i = 0; i < I.length - 1; i++) for (let j = 0; j < J.length - 1; j++) { const a = base + i * J.length + j, b = a + J.length; index.push(a, b, b + 1, a, b + 1, a + 1); }
+  }
+  const g = new THREE.BufferGeometry(); g.setIndex(index); g.setAttribute('position', new THREE.Float32BufferAttribute(data.position, 3));
+  for (const k in keys) g.setAttribute(k, new THREE.Float32BufferAttribute(data[k], WHALE_CHANNELS[keys[k]]));
+  return g;
+}
+
+const WHALE_BAKE_VERT = /* glsl */`
+  in vec3 aRest, aNormal, aBlade; in vec4 aBody; in vec2 aMix;
+  out vec3 vP, vN, vBlade; out vec4 vBody; out vec2 vMix;
+  void main(){ vP = aRest; vN = aNormal; vBlade = aBlade; vBody = aBody; vMix = aMix; gl_Position = vec4(position, 1.); }`;
+
+// Pass 1: paint colour (stored as sqrt), roughness and relief height in metres.
+const WHALE_PAINT_FRAG = /* glsl */`
+  ${NOISE_GLSL}
+  in vec3 vP, vN, vBlade; in vec4 vBody; in vec2 vMix;
+  layout(location=0) out vec4 oColor; layout(location=1) out vec4 oHeight;
+  uniform vec4 uBump[${WHALE_MAX_BUMPS}]; uniform int uBumps; uniform vec3 uEye; uniform vec2 uBlow;
+
+  float n01(float x, float a, float b){ return smoothstep(a, b, x); }
+  float sfbm(vec3 p, int o){ return fbm(p, o)*2.-1.; }
+
+  // Round spots scattered through space: returns 1 inside a spot. Same answer in every chart.
+  float spots(vec3 p, float cell, float r0, float r1, float keep){
+    vec3 q = p/cell, i = floor(q); float s = 0.;
+    for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) for(int z=-1;z<=1;z++){
+      vec3 c = i+vec3(x,y,z), h = hash33(c);
+      if(hash13(c+7.7) > keep) continue;
+      float r = mix(r0, r1, h.x*h.y), d = length(p-(c+.15+.7*h)*cell);
+      s = max(s, 1.-smoothstep(r*.55, r, d));
+    }
+    return s;
+  }
+
+  // One pleat field: x = groove darkness, y = height. q runs from the belly midline to the topmost pleat.
+  const float PLEATS = 12.;                                    // per side
+  vec2 pleats(float q, float f, vec3 p){
+    float side = q < 0. ? 31. : 0., k = abs(q)*PLEATS, dark = 0., h = 0.;
+    float spacing = length(dFdy(p))/max(abs(dFdy(k)), 1e-5);   // metres from groove to groove here
+    k += (.55*sfbm(vec3(f*14., k*.22, side), 3) + .10*sfbm(vec3(f*70., k*.6, side), 2))*smoothstep(0.,2.,k);
+    float centre = floor(k+.5);
+    for(float o=-1.; o<=1.; o++){
+      float id = centre+o, who = id < .5 ? 0. : id+side, r1 = hash11(who*3.1), r2 = hash11(who*7.3+4.), r3 = hash11(who*1.7+9.);
+      if(id < 0.) continue;
+      float at = id, start = .006+.03*r1*r1, end = .60 - .10*r2*r2 - .16*smoothstep(6.,12.,id);
+      if(r3 > .70){ float m = mix(.12,.46,r1); at += (r2>.5?1.:-1.)*smoothstep(m, m+.07, f); }          // joins its neighbour
+      else if(r3 < .13) end = mix(.24,.42,r2);                                                            // gives up early
+      float on = smoothstep(start, start+.02, f)*(1.-smoothstep(end-.10, end, f));
+      float d = abs(k-at)*spacing;
+      float w = mix(.008, .015, r2)*mix(.75, 1.25, vnoise(vec3(f*40., id, side)));
+      dark = max(dark, on*exp(-d*d/(w*w))*mix(.45, 1., vnoise(vec3(f*26., id*3., side+2.))));
+      h -= on*(.015*exp(-d*d/(w*w*2.2)) + .006*exp(-d*d/(w*w*18.)));
+    }
+    return vec2(dark, h);
+  }
+
+  void main(){
+    vec3 p = vP; float f = vBody.x, angle = vBody.w, side = p.z < 0. ? -1. : 1.;
+    bool top = vBlade.z > 0.; float u = vBlade.x, e = vBlade.y, wFlip = vMix.x, wFluke = vMix.y;
+    vec3 stretched = p*vec3(.45,1.,1.);                        // markings run along the flow
+
+    // ---- colour of the dark skin: slate, never uniform
+    float big = fbm(stretched*.9+3., 4), mid = fbm(stretched*3.7+11., 4), fine = fbm(p*17., 4), grain = fbm(p*75., 3);
+    vec3 dark = mix(vec3(.021,.026,.031), vec3(.058,.067,.074), smoothstep(.28,.74, big*.6+mid*.4));
+    dark *= mix(.75, 1.25, fine);
+    dark = mix(dark, vec3(.088,.098,.104), .45*smoothstep(.56,.78, fbm(stretched*vec3(1.6,3.2,3.2)+40., 5))); // chalky film
+    // ---- white skin: dirty, slightly warm, marbled grey
+    vec3 white = mix(vec3(.60,.62,.60), vec3(.42,.45,.45), smoothstep(.45,.80, fbm(p*2.3+70., 5)));
+    white *= mix(.84, 1.06, fine);
+    white = mix(white, vec3(.44,.42,.33), .35*smoothstep(.55,.80, fbm(p*1.3+90., 4)));
+
+    // ---- where the belly turns white: a ragged, blotchy border
+    float line = mix(-.62, -.30, n01(f,.02,.16)); line = mix(line, -.13, n01(f,.18,.30)); line = mix(line, -.36, n01(f,.40,.56));
+    line = mix(line, -.62, n01(f,.58,.72)); line = mix(line, -1.25, n01(f,.74,.88));
+    float rag = sfbm(stretched*1.15+5., 3)*.34 + sfbm(stretched*4.6+20., 4)*.20 + sfbm(p*vec3(9.,19.,19.)+50., 4)*.11 + sfbm(p*vec3(38.,70.,70.), 2)*.03;
+    float belly = smoothstep(-.012,.030, line+rag-angle);
+    float inside = line+rag-angle, outer = smoothstep(.0,.30, angle-line-rag*.6);                      // distance into the white; 0 at the border .. 1 well inside the dark
+    white *= mix(1., mix(.30,.95,smoothstep(.30,.62,mid)), 1.-smoothstep(.02,.30,inside+.10*(mid-.5)));  // the white greys out toward its edge
+    belly = max(belly, spots(p*vec3(.6,1.,1.), .22, .012, .085, .55*(1.-outer)*step(f,.80)));           // white islands
+    belly *= 1.-.92*spots(p*vec3(.55,1.,1.)+9., .26, .010, .100, .50*smoothstep(.45,.0, line+rag-angle)); // dark islands
+
+    float freckle = spots(p+17., .060, .002, .011, .55*(1.-smoothstep(.0,.16,abs(inside))));
+    belly = mix(belly, 1.-belly, freckle*.75);
+
+    // ---- flippers: white, dark mottling on top near the root and leading edge
+    float fm = sfbm(p*vec3(2.1)+side*13., 4)*.55 + sfbm(p*7.+side*3., 4)*.33 + sfbm(p*26.,3)*.13;
+    float flipDark = top ? 1.05-1.9*u - .50*smoothstep(-1.,.4,e) + .22*smoothstep(-.5,-1.,e) : .02-1.4*u;
+    float flipWhite = smoothstep(-.03,.05, fm*1.15-flipDark+.18);
+    flipWhite *= 1.-.85*spots(p+3., .16, .008, .050, top ? .45*(1.-u) : .12);
+    // ---- flukes: dark above, white panel below with a dark margin and streaks along the chord
+    float a = abs(u), across = fbm(vec3(p.z*9., p.x*.9, 4.), 4);
+    float margin = min(min(1.-abs(e), (1.-a)*2.2), .9) + (across-.5)*.55 + sfbm(p*3.1, 4)*.22;
+    float flukeWhite = top ? 0. : smoothstep(.27,.36, margin)*smoothstep(.05,.30,a+(across-.5)*.4);
+    flukeWhite *= 1.-.55*smoothstep(.60,.78, fbm(vec3(p.z*7.+1.5*sfbm(p*2.,3), p.x*3., 9.), 5));
+
+    float isWhite = mix(mix(belly, flipWhite, smoothstep(.25,.85,wFlip)), flukeWhite, smoothstep(.10,.60,wFluke));
+    vec3 col = mix(dark, white, isWhite);
+    float rough = mix(.40,.50, fine) + .06*isWhite;
+
+    // ---- relief: slack flesh, then skin
+    float h = .0060*sfbm(p*vec3(1.6,2.6,2.6)+5., 3) + .0011*sfbm(p*vec3(9.,15.,15.), 3) + .00022*sfbm(p*70., 2);
+
+    // ---- throat pleats
+    float onThroat = (1.-smoothstep(.93,1.02, abs(vBody.y)))*(1.-smoothstep(.02,.25,wFlip))*(1.-smoothstep(.15,.40,angle));
+    if(onThroat > 0. && f < .62){
+      vec2 g = pleats(vBody.y, f, p)*onThroat;
+      h += g.y; col = mix(col, mix(vec3(.030,.030,.032), col*vec3(.40,.34,.33), .45), g.x*.92); rough = mix(rough, .6, g.x);
+    }
+
+    // ---- head
+    if(f < .30 && wFlip < .5){
+      float lip = exp(-pow(vBody.z/.011,2.))*smoothstep(.004,.02,f)*(1.-smoothstep(.198,.212,f));
+      float rim = exp(-pow((vBody.z+.055)/.040,2.))*(1.-smoothstep(.16,.20,f));
+      h -= .016*lip; col = mix(col, vec3(.016,.017,.019), lip*.9); col *= 1.+.55*rim*(1.-isWhite)*mid*1.6;
+      for(int i=0;i<uBumps;i++){                                                                       // tubercles
+        float d = distance(p,uBump[i].xyz), r = uBump[i].w;
+        if(d < r*1.5){ float k = max(1.-d*d/(r*r),0.); h += ${WHALE_BUMP_HEIGHT.toFixed(2)}*r*k*k;
+          col = mix(col, mix(col*1.5, vec3(.13,.135,.13), .35), k*k*mix(.3,.9,hash11(r*991.))); col *= 1.-.14*exp(-pow((d-r*.95)/(r*.25),2.)); }
+      }
+      // paired blowholes: two slits that converge forward
+      vec2 b = vec2(p.x-uBlow.x, abs(p.z)); float along = clamp(b.x/.17,-1.,1.);
+      float slit = abs(b.y-(.075-.040*along-.018*along*along)), on = step(uBlow.y-.25,p.y)*smoothstep(.19,.14,abs(b.x));
+      float cut = on*exp(-pow(slit/.011,2.));
+      h += on*.012*exp(-pow((slit-.035)/.026,2.)) - .035*cut; col = mix(col, vec3(.008), cut*.95);
+    }
+
+    // ---- eye: a dark wet ball in an almond opening, ringed by lids and folds
+    vec2 q = vec2(p.x-uEye.x, p.y-uEye.y); q.y += .10*q.x + 1.2*q.x*q.x; float rEye = length(q/vec2(1.25,1.));
+    if(rEye < .5 && abs(p.z) > .5 && f < .3){
+      float lid = length(q/vec2(.078,.036)); float ring = length(q/vec2(1.9,1.)) + .004*sfbm(p*24., 2);
+      float open = 1.-smoothstep(.90,1.05,lid);
+      float folds = 0.;
+      for(int i=1;i<=4;i++) folds += (.8-.15*float(i))*exp(-pow((ring-.026-.017*float(i))/.0035,2.));
+      folds *= smoothstep(.16,.05,ring)*mix(.55,1.,fbm(p*30.,2));
+      h += .004*exp(-pow((lid-1.35)/.45,2.)) - .0030*folds;
+      col = mix(col, vec3(.030,.033,.036), .55*smoothstep(.13,.04,ring)); col *= 1.-.45*folds; rough = mix(rough, .48, smoothstep(.15,.05,ring));
+      float r2 = dot(q,q);
+      h = mix(h, .004-r2*1.8, 1.-smoothstep(.72,1.12,lid)); col = mix(col, mix(vec3(.002), vec3(.012,.009,.006), smoothstep(.0005,.0011,r2)*.8), open); rough = mix(rough, .13, 1.-smoothstep(.55,.80,lid)); col *= 1.-.6*exp(-pow((lid-1.12)/.22,2.));
+    }
+
+    // ---- creases where the flippers move, a navel and the genital slit
+    float hinge = 4.*wFlip*(1.-wFlip);
+    if(hinge > .01) h -= .0026*hinge*pow(1.-abs(sfbm(vec3(p.x*5., p.y*13.+p.z*13., 3.), 3)), 7.);
+    float mid0 = abs(p.z)+step(-.6,angle)*9.;
+    float slot = exp(-pow(mid0/.014,2.))*(smoothstep(.655,.665,f)*smoothstep(.722,.705,f) + smoothstep(.583,.586,f)*smoothstep(.594,.591,f));
+    h -= .020*slot; col *= 1.-.65*slot;
+
+    // ---- speckles, pock marks and sloughing skin
+    float pale = spots(p, .085, .0015, .0065, .55*smoothstep(.40,.62,big+.1)) + .8*spots(p+5., .30, .004, .013, .50);
+    col = mix(col, max(col*1.2, vec3(.24,.26,.26)), min(pale,1.)*.55);
+    float pock = spots(p+31., .24, .006, .020, .30*isWhite+.06); col = mix(col, mix(col*.45, vec3(.10), .3), pock*.6); h -= .0010*pock;
+    float flake = smoothstep(.57,.70, fbm(p*vec3(4.5,8.,8.)+130., 6))*smoothstep(.48,.62, fbm(p*.8+7., 2))*(1.-isWhite);
+    col = mix(col, col*1.5+.010, flake*.6); h += .0004*flake; rough += .10*flake;
+    col *= mix(.90, 1.08, grain);
+
+    oColor = vec4(sqrt(clamp(col,0.,1.)), clamp(rough,.05,1.));
+    oHeight = vec4(h, 0., 0., 1.);
+  }`;
+
+// Pass 2: marks stamped on as instanced quads: scratches, ring scars, barnacles.
+const WHALE_STAMP_VERT = /* glsl */`
+  in vec2 iAt; in vec4 iAxes; in vec4 iShape; in vec4 iInk; in vec4 iRect;
+  out vec2 vQ; out vec4 vShape, vInk, vRect; out vec2 vUv;
+  void main(){
+    vQ = position.xy*iShape.xy*1.15; vShape = iShape; vInk = iInk; vRect = iRect;      // metres from the mark's centre
+    vUv = iAt + vQ.x*iAxes.xy + vQ.y*iAxes.zw; gl_Position = vec4(vUv*2.-1., 0., 1.);
+  }`;
+const WHALE_STAMP_FRAG = /* glsl */`
+  ${NOISE_GLSL}
+  in vec2 vQ, vUv; in vec4 vShape, vInk, vRect; layout(location=0) out vec4 oColor; layout(location=1) out vec4 oHeight;
+  // vShape: half length, half width, kind (0 scratch, 1 ring, 2 barnacle), seed.  vInk: colour, opacity.
+  void main(){
+    if(any(lessThan(vUv,vRect.xy))||any(greaterThan(vUv,vRect.zw))) discard;            // stay inside this chart
+    vec2 q = vQ; float seed = vShape.w, k = 0., h = 0.; vec3 ink = vInk.rgb;
+    if(vShape.z < .5){
+      float t = q.x/vShape.x, w = .0032*mix(.6,1.5,hash11(seed))*(1.-t*t*.7);
+      float d = abs(q.y - (hash11(seed+3.)-.5)*.9*vShape.y*(1.-t*t) - .003*(vnoise(vec3(q.x*9.,seed,0.))-.5));
+      k = exp(-d*d/(w*w))*smoothstep(1.,.75,abs(t))*smoothstep(.22,.52, vnoise(vec3(q.x*7.,seed,5.))+.10);
+      h = -.0011*k;
+    } else if(vShape.z < 1.5){
+      float r = length(q*vec2(1.,1.+.25*hash11(seed)))/vShape.x + .16*(vnoise(vec3(q*60.,seed))-.5);
+      float ring = exp(-pow((r-.72)/.13,2.)), disc = 1.-smoothstep(.60,.80,r);
+      k = max(ring, disc*.75*step(.45,hash11(seed+1.))); h = .0012*ring - .0018*disc;
+    } else {
+      float r = length(q)/vShape.x, a = atan(q.y,q.x), wob = r*(1.+.10*sin(a*6.+seed*9.)+.10*(vnoise(vec3(q*90.,seed))-.5));
+      float body = 1.-smoothstep(.80,.98,wob), mouth = 1.-smoothstep(.20,.34,wob);
+      k = body; h = vShape.x*(.62*body*(1.-wob*wob*.65) - .50*mouth) + .0012*body*sin(a*12.+seed);
+      ink *= mix(.62,1.18, .5+.5*sin(a*12.+seed))*mix(1.,.10,mouth)*mix(.75,1.1,vnoise(vec3(q*220.,seed)));
+      ink = mix(ink, ink*.45, smoothstep(.70,.95,wob));
+    }
+    k *= vInk.a; oColor = vec4(sqrt(ink)*k, k); oHeight = vec4(h*min(vInk.a*1.5,1.), 0., 0., 0.);
+  }`;
+
+// Pass 3: turn relief into a rest-space surface gradient (rgb) and cavity shading (a).
+const WHALE_GRADIENT_RANGE = 1.5;
+const WHALE_RELIEF_FRAG = /* glsl */`
+  in vec3 vP, vN, vBlade; in vec4 vBody; in vec2 vMix; uniform sampler2D uHeight; out vec4 o;
+  float H(ivec2 t){ return texelFetch(uHeight, clamp(t, ivec2(0), textureSize(uHeight,0)-1), 0).r; }
+  void main(){
+    ivec2 t = ivec2(gl_FragCoord.xy); vec3 n = normalize(vN), px = dFdx(vP), py = dFdy(vP); float h = H(t);
+    float hx = (H(t+ivec2(1,0))-H(t-ivec2(1,0)))*.5, hy = (H(t+ivec2(0,1))-H(t-ivec2(0,1)))*.5;
+    vec3 r1 = cross(py,n), r2 = cross(n,px); float det = dot(px,r1);
+    vec3 g = abs(det) > 1e-10 ? (r1*hx + r2*hy)/det : vec3(0.);
+    float len = length(g); g *= min(1., ${WHALE_GRADIENT_RANGE.toFixed(1)}/max(len,1e-5));
+    float lx = max(length(px),2e-4), ly = max(length(py),2e-4), hide = 0.;               // texel size in metres
+    for(int ring=1; ring<=3; ring++){
+      float reach = .007*pow(2.2,float(ring)), s = 0.;
+      for(int k=0;k<8;k++){ float a = 6.2832*(float(k)+.5*float(ring))/8.; vec2 d = clamp(reach*vec2(cos(a)/lx, sin(a)/ly), vec2(-40.), vec2(40.));
+        float r = length(d*vec2(lx,ly)); s += clamp((H(t+ivec2(d))-h)/max(r,.003), 0., 1.2); }
+      hide += s/8.;
+    }
+    o = vec4(g/${WHALE_GRADIENT_RANGE.toFixed(1)}*.5+.5, exp(-hide*1.15));
+  }`;
+
+// Scatter the stamps. Placement is by chart row/column; the local metric turns metres into texture space.
+function whaleStamps(A, charts, info, bumps) {
+  const rnd = mulberry(23), pick = (a, b) => a + (b - a) * rnd(), rows = { iAt: [], iAxes: [], iShape: [], iInk: [], iRect: [] };
+  const P = (c, i, j, out) => out.fromArray(c.rest, (i * c.nv + j) * 3), a = new THREE.Vector3(), b = new THREE.Vector3(), du = new THREE.Vector3(), dv = new THREE.Vector3();
+  const pale = [.30, .325, .33], crust = [.46, .44, .36];
+
+  function stamp(c, i, j, turn, halfLength, halfWidth, kind, ink, opacity) {
+    const [u0, v0, u1, v1] = c.rect.map(p => p / WHALE_ATLAS), cu = (u1 - u0) / (c.nu - 1), cv = (v1 - v0) / (c.nv - 1), seed = rnd() * 90;
+    i = clamp(Math.round(i), 1, c.nu - 2); j = clamp(Math.round(j), 1, c.nv - 2);
+    du.subVectors(P(c, i + 1, j, a), P(c, i - 1, j, b)).divideScalar(2 * cu); dv.subVectors(P(c, i, j + 1, a), P(c, i, j - 1, b)).divideScalar(2 * cv);
+    const lu = du.length(), shear = dv.dot(du) / lu, lv = Math.sqrt(Math.max(dv.lengthSq() - shear * shear, 1e-6));
+    const axis = (x, y) => { const v = y / lv; return [(x - shear * v) / lu, v]; }, co = Math.cos(turn), si = Math.sin(turn), g = 28 / WHALE_ATLAS;
+    const u = u0 + i * cu, v = v0 + j * cv, reach = Math.abs(axis(halfLength, halfLength)[1]);
+    // A mark that crosses the seam is stamped on both sides of it.
+    for (const shift of c.wrap ? [0, v1 - v0, v0 - v1] : [0]) if (v + shift > v0 - reach - g && v + shift < v1 + reach + g) {
+      rows.iAt.push(u, v + shift); rows.iAxes.push(...axis(co, si), ...axis(-si, co)); rows.iShape.push(halfLength, halfWidth, kind, seed);
+      rows.iInk.push(...ink, opacity); rows.iRect.push(u0 - g, v0 - g, u1 + g, v1 + g);
+    }
+  }
+  // Marks stay off the overlaps between charts (and off the eye), where only one chart would show them.
+  const free = (c, i, j) => {
+    const o = Math.round(i) * c.nv + Math.round(j), x = c.rest[o * 3], y = c.rest[o * 3 + 1];
+    if (c.name !== 'body') return !c.hidden[o] && Math.abs(c.blade[o * 3]) > .16;
+    return c.mix[o * 2] + c.mix[o * 2 + 1] < .01 && Math.hypot(x - info.eye.x, y - info.eye.y) > .62;
+  };
+  const body = charts.body, fins = [charts.flipperR, charts.flipperL, charts.fluke];
+  const spot = () => { const c = rnd() < .72 ? body : fins[rnd() * 3 | 0]; return [c, (c === body ? pick(.04, .97) : rnd()) * (c.nu - 1), (c === body ? pick(.16, .84) : rnd()) * (c.nv - 1)]; };
+
+  for (let n = 0; n < 46; n++) {                                   // rake marks: parallel tooth lines
+    const [c, i, j] = spot(), turn = pick(-1, 1) * (rnd() < .7 ? .5 : 1.4), len = pick(.10, .42), gap = pick(.022, .042), lines = 3 + (rnd() * 4 | 0), cell = 1 / gap;
+    if (!free(c, i, j)) continue;
+    const o = Math.round(i) * c.nv + Math.round(j), k = Math.min(Math.round(j) + 1, c.nv - 1) + Math.round(i) * c.nv;
+    const step = gap / Math.max(P(c, 0, o, a).distanceTo(P(c, 0, k, b)), .004); // columns per tooth gap
+    for (let t = 0; t < lines; t++) stamp(c, i + pick(-.6, .6), j + t * Math.max(step, 1) , turn, len * pick(.75, 1.1), .03, 0, pale, pick(.35, .8));
+  }
+  for (let n = 0; n < 330; n++) { const [c, i, j] = spot(); if (free(c, i, j)) stamp(c, i, j, pick(-1, 1) * (rnd() < .75 ? .45 : 1.5), pick(.04, .50) * rnd() + .04, .03, 0, pale, pick(.12, .6)); }
+  for (let n = 0; n < 210; n++) { const [c, i, j] = spot(), r = pick(.012, .040); if (free(c, i, j)) stamp(c, i, j, pick(0, 6), r, r, 1, pale, pick(.25, .75)); }
+
+  const cluster = (c, i, j, count, spread) => {                    // barnacles crowd together, big ones in the middle
+    for (let k = 0; k < count; k++) {
+      const an = rnd() * 6.283, d = Math.sqrt(rnd()) * spread, r = lerp(.024, .010, d / spread) * pick(.7, 1.25);
+      const ii = clamp(Math.round(i), 1, c.nu - 2), jj = clamp(Math.round(j), 1, c.nv - 2);
+      const mu = P(c, ii + 1, jj, a).distanceTo(P(c, ii, jj, b)), mv = P(c, ii, jj + 1, a).distanceTo(P(c, ii, jj, b));
+      stamp(c, i + Math.cos(an) * d / Math.max(mu, .006), j + Math.sin(an) * d / Math.max(mv, .006), 0, r, r, 2, crust, 1);
+    }
+  };
+  const ring = f => { let i = 1; while (i < body.nu - 2 && whaleF(body.rest[i * body.nv * 3]) < f) i++; return i; };
+  for (let n = 0; n < 9; n++) cluster(body, ring(pick(.010, .045)), (rnd() < .5 ? pick(2, 24) : body.nv - 1 - pick(2, 24)), 5 + rnd() * 12 | 0, pick(.05, .12)); // chin
+  for (const p of bumps) if (rnd() < .45) {
+    const i = ring(whaleF(p.x)); let best = 1, near = 9; for (let j = 0; j < body.nv; j++) { const d = P(body, i, j, a).distanceTo(b.set(p.x, p.y, p.z)); if (d < near) { near = d; best = j; } }
+    cluster(body, i, best, 1 + rnd() * 5 | 0, p.w * .7);
+  }
+  for (const c of [charts.flipperR, charts.flipperL]) for (const u of A.knobs) if (rnd() < .8) cluster(c, (u * A.flipperSpan + .30) / (A.flipperSpan + .30) * (c.nu - 1), pick(-1.5, 1.5) + (rnd() < .5 ? 1 : c.nv - 2), 3 + rnd() * 9 | 0, .055);
+  for (const i of [2, 5, charts.fluke.nu - 3, charts.fluke.nu - 7]) cluster(charts.fluke, i, 1 + rnd() * 3, 10, .07);
+  return rows;
+}
+
+// Runs the three passes once. Returns { color: rgb = sqrt(albedo), a = roughness;  relief: rgb = surface gradient, a = cavity }.
+async function whaleBakeSkin(renderer, A, charts, info, bumps, size) {
+  const mips = { minFilter: THREE.LinearMipmapLinearFilter, type: THREE.UnsignedByteType, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) };
+  const paint = makeRT(size, size, { ...mips, count: 2, type: THREE.UnsignedByteType }), relief = makeRT(size, size, { ...mips, generateMipmaps: true });
+  const height = paint.textures[1]; height.type = THREE.HalfFloatType; height.format = THREE.RedFormat; height.minFilter = height.magFilter = THREE.NearestFilter;
+  const scene = new THREE.Scene(), camera = new THREE.Camera(), common = { glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, side: THREE.DoubleSide };
+  const flat = new THREE.Mesh(whaleBakeGeometry(charts), new THREE.ShaderMaterial({ ...common, vertexShader: WHALE_BAKE_VERT, fragmentShader: WHALE_PAINT_FRAG, uniforms: {
+    uBump: { value: Array.from({ length: WHALE_MAX_BUMPS }, (_, i) => bumps[i] || new THREE.Vector4()) }, uBumps: { value: bumps.length },
+    uEye: { value: info.eye }, uBlow: { value: new THREE.Vector2(whaleX(.181), A.trunk.top(.181) * WHALE_LENGTH) } } }));
+
+  const stamps = whaleStamps(A, charts, info, bumps), quads = new THREE.InstancedBufferGeometry();
+  quads.setAttribute('position', new THREE.Float32BufferAttribute([-1,-1,0, 1,-1,0, 1,1,0, -1,1,0], 3)); quads.setIndex([0, 1, 2, 0, 2, 3]);
+  for (const k in stamps) quads.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(stamps[k]), k === 'iAt' ? 2 : 4));
+  quads.instanceCount = stamps.iAt.length / 2;
+  const marks = new THREE.Mesh(quads, new THREE.ShaderMaterial({ ...common, vertexShader: WHALE_STAMP_VERT, fragmentShader: WHALE_STAMP_FRAG, transparent: true,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+  const carve = new THREE.ShaderMaterial({ ...common, vertexShader: WHALE_BAKE_VERT, fragmentShader: WHALE_RELIEF_FRAG, uniforms: { uHeight: { value: height } } });
+
+  scene.add(flat, marks, new THREE.Mesh(flat.geometry, carve)); PENDING_SHADERS.push({ scene, camera });
+  await compilePending(renderer); scene.clear();
+
+  const oldTarget = renderer.getRenderTarget(), oldClear = renderer.getClearColor(new THREE.Color()), oldAlpha = renderer.getClearAlpha(), oldAuto = renderer.autoClear;
+  const pass = (target, mesh) => { mesh.frustumCulled = false; scene.add(mesh); renderer.setRenderTarget(target); renderer.render(scene, camera); scene.remove(mesh); };
+  renderer.autoClear = false; renderer.setClearColor(0x363a3c, .45);
+  renderer.setRenderTarget(paint); renderer.clear(); renderer.setRenderTarget(relief); renderer.clear();
+  pass(paint, flat); paint.textures[0].generateMipmaps = true; pass(paint, marks);
+  const paintMaterial = flat.material; flat.material = carve; pass(relief, flat);
+  renderer.setRenderTarget(oldTarget); renderer.setClearColor(oldClear, oldAlpha); renderer.autoClear = oldAuto;
+  for (const d of [flat.geometry, quads, paintMaterial, marks.material, carve]) d.dispose();
+  return { color: paint.textures[0], relief: relief.texture };
+}
+
+// -------------------------------------------------------------------- motion
+
+// Poses the bone palette for film time t. Matrices take rest space to space relative to the flipper line's path point.
+function whaleRig(A) {
+  const B = WHALE_BONES, L = WHALE_LENGTH, bones = Array.from({ length: B.count }, () => new THREE.Matrix4());
+  const amplitude = whaleSpline([[0,.17],[.15,.11],[.30,.085],[.45,.14],[.60,.29],[.75,.54],[.90,.86],[1,1.10]]); // metres of heave, growing aft
+  const WAVE = 2 * Math.PI / 15, STROKES = 30, SET = 5;                    // wavelength 15 m; 5.2 s per stroke; 4 strokes and a glide
+  const at = Array.from({ length: B.spine }, () => new THREE.Vector3()), dir = at.map(() => new THREE.Vector3()), pitch = new Float64Array(B.spine);
+  const root = new THREE.Vector3(), up = new THREE.Vector3(), right = new THREE.Vector3(), fwd = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+  const chest = new THREE.Matrix4(), chain = new THREE.Matrix4(), joint = new THREE.Matrix4(), tmp = new THREE.Matrix4(), mirror = new THREE.Matrix4().makeScale(1, 1, -1);
+  const quat = new THREE.Quaternion(), turnQ = new THREE.Quaternion(), pivot = new THREE.Vector3();
+  const hinge = (matrix, p, q) => matrix.multiply(joint.makeRotationFromQuaternion(q).setPosition(p)).multiply(tmp.makeTranslation(-p.x, -p.y, -p.z));
+
+  // Flipper pivots sit on the blade's centre line.
+  const flipPivots = Array.from({ length: B.flipper }, (_, k) => { const a = k / (B.flipper - 1) * A.flipperSpan, f = A.flipper; return f.at.clone().addScaledVector(f.S, a).addScaledVector(f.C, (f.lead(a) + f.trail(a)) / 2).addScaledVector(f.N, f.arch(a)); });
+  const flukePivots = Array.from({ length: B.fluke }, (_, k) => new THREE.Vector3(A.fluke.at.x - .5, 0, k / (B.fluke - 1) * A.flukeHalf));
+  const slow = (t, cycles, phase) => Math.sin(2 * Math.PI * cycles * t / LOOP_SECONDS + phase);       // whole cycles per film loop
+
+  function pose(t, origin) {
+    const s = whaleS(t), phase = 2 * Math.PI * STROKES * t / LOOP_SECONDS, g = ((t * STROKES / LOOP_SECONDS / SET) % 1 + 1) % 1 * SET;
+    const effort = 1 - .80 * smooth(3.5, 4.3, g) * (1 - smooth(4.5, 5, g));
+    pathPoint(s, origin);
+
+    // Body wave: travels tailward, so the tail's slope is already in step with its vertical speed; the flukes lag a little more.
+    const lift = x => { const f = whaleF(x); return effort * amplitude(f) * Math.sin(phase + WAVE * x); };
+    const slope = x => { const f = whaleF(x); return Math.atan((lift(x + .05) - lift(x - .05)) / .1) - effort * .10 * smooth(.87, .95, f) * Math.cos(phase + WAVE * x); };
+    for (let i = 0; i < B.spine; i++) pitch[i] = slope(B.x0 - i * B.step);
+    // Lay the spine along the path without stretching it: walk outwards from the flipper line.
+    const walk = (from, step) => {
+      let x = 0, along = s, y = lift(0), prev = slope(0);
+      for (let i = from; i >= 0 && i < B.spine; i += step) {
+        const nx = B.x0 - i * B.step, mean = (prev + pitch[i]) / 2; along += (nx - x) * Math.cos(mean); y += (nx - x) * Math.sin(mean); x = nx; prev = pitch[i];
+        pathPoint(along, at[i]); pathTangent(along, dir[i]); at[i].y += y;
+      }
+    };
+    const first = Math.ceil(B.x0 / B.step); walk(first, 1); walk(first - 1, -1);
+
+    let turn = 0;
+    for (let i = 0; i < B.spine; i++) {
+      const a = dir[Math.max(i - 7, 0)], b = dir[Math.min(i + 7, B.spine - 1)], n = Math.min(i + 7, B.spine - 1) - Math.max(i - 7, 0);
+      const curl = (b.z * a.x - b.x * a.z) / (n * B.step);                  // curvature of the path, + = turning left
+      if (i === first) turn = curl;
+      right.crossVectors(dir[i], Y).normalize(); up.crossVectors(right, dir[i]);
+      const bank = clamp(curl * 6, -.35, .35), cb = Math.cos(bank), sb = Math.sin(bank), cp = Math.cos(pitch[i]), sp = Math.sin(pitch[i]);
+      up.multiplyScalar(cb).addScaledVector(right, -sb); right.crossVectors(dir[i], up);                // lean into the turn
+      fwd.copy(dir[i]).multiplyScalar(cp).addScaledVector(up, sp); up.crossVectors(right, fwd);
+      bones[i].makeBasis(fwd, up, right).setPosition(root.subVectors(at[i], origin)).multiply(tmp.makeTranslation(-(B.x0 - i * B.step), 0, 0));
+    }
+
+    // Flippers: held out, sculling slowly; the bend runs out to the tip with a delay. Left and right never in step.
+    const e0 = bones[first - 1].elements, e1 = bones[first].elements, k01 = B.x0 / B.step - (first - 1);
+    for (let i = 0; i < 16; i++) chest.elements[i] = lerp(e0[i], e1[i], k01);
+    for (const side of [1, -1]) {
+      const p = side > 0 ? 0 : 1.9, f = A.flipper, steer = clamp(turn * side * 5, -.4, .4);             // + on the outside of a left turn
+      const wave = lag => .11 * slow(t, 17, p - lag) + .06 * slow(t, 30, p * .6 - .8 - lag) * effort + .05 * slow(t, 7, p * 2.3 - lag);
+      chain.identity(); if (side < 0) chain.copy(mirror);
+      for (let k = 0; k < B.flipper; k++) {
+        const u = k / (B.flipper - 1);
+        const raise = k ? (.045 + .05 * u) * (wave(1.1 + 1.1 * u) - wave(.4)) * 5 - .012 * u : wave(0) + .03 + steer * .55;
+        const sweep = k ? .010 * u + .02 * slow(t, 13, p - u) * u : .07 * slow(t, 13, p + 1.2) - .05 - .10 * Math.abs(steer);
+        const twist = k ? .03 * slow(t, 17, p - 1.4 - u) : .10 * slow(t, 17, p + 1.3) + steer * .35;
+        quat.setFromAxisAngle(f.C, -raise).multiply(turnQ.setFromAxisAngle(f.N, -sweep)).multiply(turnQ.setFromAxisAngle(f.S, twist));
+        hinge(chain, flipPivots[k], quat);
+        const out = bones[(side > 0 ? B.flipR : B.flipL) + k].copy(chest).multiply(chain); if (side < 0) out.multiply(mirror);
+      }
+    }
+    // Fluke blades flex against the water: tips trail the stroke.
+    const base = bones[B.spine - 2], load = effort * Math.cos(phase + WAVE * whaleX(.95) - .5);
+    for (const side of [1, -1]) {
+      chain.identity();
+      for (let k = 0; k < B.fluke; k++) {
+        quat.setFromAxisAngle(pivot.set(1, 0, 0), side * load * .055 * k); pivot.copy(flukePivots[k]); pivot.z *= side; hinge(chain, pivot, quat);
+        bones[(side > 0 ? B.flukeR : B.flukeL) + k].copy(base).multiply(chain);
+      }
+    }
+  }
+  return { bones, pose };
+}
+
+// ------------------------------------------------------------------ live mesh
+
+const WHALE_SKINNING = /* glsl */`
+  uniform mat4 uBones[${WHALE_BONES.count}]; in vec4 aJoint, aWeight;
+  mat4 whaleBone(){ return uBones[int(aJoint.x)]*aWeight.x + uBones[int(aJoint.y)]*aWeight.y + uBones[int(aJoint.z)]*aWeight.z + uBones[int(aJoint.w)]*aWeight.w; }`;
+const WHALE_VERT = /* glsl */`
+  ${WHALE_SKINNING}
+  in vec2 aLive; out vec3 vP, vN; out vec2 vUv, vLive; out mat3 vTurn;
+  void main(){
+    mat4 bone = whaleBone(); vec4 w = modelMatrix*(bone*vec4(position, 1.));
+    vP = w.xyz; vN = normal; vTurn = mat3(modelMatrix)*mat3(bone); vUv = uv; vLive = aLive;
+    gl_Position = projectionMatrix*viewMatrix*w;
+  }`;
+const WHALE_FRAG = /* glsl */`
+  ${WATER_GLSL}
+  uniform sampler2D uSkin, uRelief; in vec3 vP, vN; in vec2 vUv, vLive; in mat3 vTurn; out vec4 o;
+  void main(){
+    vec4 skin = texture(uSkin, vUv), relief = texture(uRelief, vUv);
+    vec3 albedo = skin.rgb*skin.rgb, slope = (relief.xyz*2.-1.)*${WHALE_GRADIENT_RANGE.toFixed(1)};
+    vec3 n = normalize(vTurn*(normalize(vN)-slope)), v = normalize(cameraPosition-vP);       // relief tilts the normal in rest space, then the body turns it
+    float ao = vLive.x*relief.a;
+    vec3 L = waterLit(vP, n, v, albedo*mix(.35,1.,relief.a), skin.a, .024, ao);
+    // Sunlight leaking through thin pale blades: flipper edges, fluke margins.
+    float through = vLive.y*max(dot(-n,uSunDir),0.);
+    if(through > .001) L += albedo*vec3(.80,.62,.50)/PI*uSunE*downwell(vP.y)*caustic(vP)*through;
+    o = vec4(applyWater(L, vP, cameraPosition), 1.);
+  }`;
+
+async function createWhale({ renderer, quality }) {
+  const A = whaleAnatomy(), info = whaleCharts(A, Math.sqrt(quality.whale)), bumps = whaleTubercles(info.charts, info.body);
+  const geometry = whaleMesh(info.charts, bumps), rig = whaleRig(A), uBones = { value: rig.bones };
+  const skin = await whaleBakeSkin(renderer, A, info.charts, info, bumps, quality.bake);
+  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WHALE_VERT, fragmentShader: WHALE_FRAG,
+    uniforms: waterUniforms({ uBones, uSkin: { value: skin.color }, uRelief: { value: skin.relief } }) }));
+  const group = new THREE.Group(), v2 = new THREE.Vector3(); group.add(mesh);
+  mesh.frustumCulled = false;                                  // the heading lives in the bones, so three.js cannot know where the animal is
+
+  const shadow = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: { uBones, uShadowMat: U.uShadowMat },
+    vertexShader: /* glsl */`${WHALE_SKINNING} uniform mat4 uShadowMat; out float vZ;
+      void main(){ vec3 q = (uShadowMat*(modelMatrix*(whaleBone()*vec4(position,1.)))).xyz; vZ = q.z; gl_Position = vec4(q*2.-1., 1.); }`,
+    fragmentShader: /* glsl */`in float vZ; out vec4 o; void main(){ o = vec4(vZ, 0., 0., 1.); }` });
+
+  // Points that ride on the animal borrow the skinning of the nearest vertex.
+  const pos = geometry.attributes.position.array, jnt = geometry.attributes.aJoint.array, wgt = geometry.attributes.aWeight.array, v = new THREE.Vector3();
+  function rider(x, y, z) {
+    let best = 0, near = 1e9;
+    for (let i = 0; i < pos.length; i += 3) { const d = (pos[i] - x) ** 2 + (pos[i + 1] - y) ** 2 + (pos[i + 2] - z) ** 2; if (d < near) { near = d; best = i / 3; } }
+    const p = new THREE.Vector3(x, y, z), k = best * 4;
+    return out => { out.set(0, 0, 0); for (let i = 0; i < 4; i++) if (wgt[k + i]) out.addScaledVector(v.copy(p).applyMatrix4(rig.bones[jnt[k + i]]), wgt[k + i]); return out.add(group.position); };
+  }
+  const L = WHALE_LENGTH, onFlipper = (u, side) => { const p = A.flipper.point(u * A.flipperSpan, Math.PI / 2, new THREE.Vector3()); return rider(p.x, p.y, p.z * side); };
+  const anchors = {
+    eyeR: rider(info.eye.x, info.eye.y, info.eye.z), eyeL: rider(info.eye.x, info.eye.y, -info.eye.z), snout: rider(whaleX(0), -.02 * L, 0),
+    back: rider(whaleX(.42), A.trunk.top(.42) * L, 0), belly: rider(whaleX(.42), A.trunk.bottom(.42) * L, 0), fluke: rider(whaleX(.96), 0, 0),
+    flipperTipR: onFlipper(1, 1), flipperTipL: onFlipper(1, -1),
+  };
+  const spheres = [], riders = [], addSphere = (ride, r) => { riders.push(ride); spheres.push(new THREE.Vector4(0, 0, 0, r)); };
+  for (let i = 0; i < 12; i++) { const f = .045 + i * .078, top = A.trunk.top(f), low = f < .25 ? A.jaw.bottom(f) : A.trunk.bottom(f); addSphere(rider(whaleX(f), (top + low) / 2 * L, 0), Math.max((top - low) / 2, A.trunk.width(f)) * L * 1.03); }
+  for (const side of [1, -1]) {
+    for (const u of [.18, .42, .66, .90]) addSphere(onFlipper(u, side), .62 - .25 * u);
+    for (const u of [.35, .78]) { const p = A.fluke.point(u * A.flukeHalf, Math.PI / 2, new THREE.Vector3()); addSphere(rider(p.x, p.y, p.z * side), .70 - .25 * u); }
+  }
+
+  return {
+    group, meshes: [mesh], spheres,
+    update(t) { rig.pose(t, group.position); riders.forEach((ride, i) => { ride(v2); spheres[i].x = v2.x; spheres[i].y = v2.y; spheres[i].z = v2.z; }); },
+    shadowMaterial: () => shadow,
+    anchor: (name, out = new THREE.Vector3()) => anchors[name](out),
+  };
+}
+
+/* ============================================================================
+   FISH — a shoal of tens of thousands of silver sardines, simulated and drawn on the GPU.
+
+   Simulation, one fixed step (all passes O(N)):
+     splat   every fish adds (velocity, 1) to a coarse 3D grid stored as a 2D atlas
+     blur    3x3x3 tent filter -> smooth density and mean velocity ("field")
+     slots   every fish writes its position into a fine spatial hash (one fish per 22 cm cell)
+     step    each fish reads the field (align, press toward the living shape of the shoal),
+             the 27 slots around it (keep a body-width of distance) and the whale (get out of the way)
+   Drawing: one instanced mesh per level of detail; the vertex shader reads the state textures,
+   bends the body, banks it into turns and drops instances that belong to the other level.
+   ========================================================================== */
+
+// Coarse grid: 45 x 19 x 35 m around the shoal's home. Horizontal slices are tiled 8 x 3 in the atlas.
+const FISH_GRID_GLSL = /* glsl */`
+  const vec3  CELLS = vec3(56., 24., 44.);
+  const float CELL  = .8;
+  const vec2  TILES = vec2(8., 3.);
+  const vec2  ATLAS = CELLS.xz*TILES;
+  uniform vec3 uHome;                                         // the grid travels with the shoal
+  vec3 toCells(vec3 p){ return (p-uHome)/CELL + CELLS*.5; }
+  vec2 sliceOrigin(float k){ return vec2(mod(k,TILES.x), floor(k/TILES.x))*CELLS.xz; }
+`;
+
+const FISH_FIELD_GLSL = /* glsl */`
+  uniform sampler2D uField;
+  // Trilinear: hardware bilinear inside a slice, lerp between two slices. xyz = sum of velocities, w = fish per cell.
+  vec4 fieldAt(vec3 p){
+    vec3 g = toCells(p); float y = clamp(g.y-.5, 0., CELLS.y-1.001), k = floor(y);
+    vec2 xz = clamp(g.xz, vec2(.5), CELLS.xz-.5);
+    return mix(textureLod(uField, (sliceOrigin(k)+xz)/ATLAS, 0.), textureLod(uField, (sliceOrigin(k+1.)+xz)/ATLAS, 0.), y-k);
+  }
+`;
+
+// Fine hash of positions, for keeping neighbours apart.
+const FISH_SLOT_GLSL = /* glsl */`
+  const float SLOT = .22;
+  const uint  SLOT_MASK = 511u;
+  ivec2 slotTexel(ivec3 c){
+    uint h = uint(c.x+4096)*73856093u ^ uint(c.y+4096)*19349663u ^ uint(c.z+4096)*83492791u;
+    return ivec2(h & SLOT_MASK, (h>>9) & SLOT_MASK);
+  }
+`;
+
+// The living shape: where the shoal would like to be, and which way it streams.
+const FISH_SHAPE_GLSL = /* glsl */`
+  uniform vec3 uRadii;
+  uniform float uT;
+  mat2 rot2(float a){ float c=cos(a), s=sin(a); return mat2(c,-s,s,c); }
+
+  // Log of the preferred density. 0 inside, falling steeply outside. Fish relax toward density ~ exp(potential).
+  float shoalPotential(vec3 p){
+    vec3 r = p-uHome;
+    // Noise coordinates travel with the milling fish (or the outline would smear) and lag further out, which draws lobes into trailing arms.
+    vec3 m = r; m.xz = rot2(length(r.xz)*.085-uT*.095)*r.xz;
+    vec3 q = r/uRadii + (vec3(vnoise(m*.13+vec3(3.1,uT*.031,0.)), vnoise(m*.15+vec3(uT*.027,9.7,5.)), vnoise(m*.13+vec3(7.,2.,uT*.029)))-.5)*vec3(1.1,1.5,1.1);
+    float R = max(length(q),.05), metres = R/length(q/uRadii);
+    float edge = mix(.50, 1.45, smoothstep(.22,.78, fbm(m*vec3(.17,.26,.17)+vec3(0.,uT*.035,11.),2)));
+    float outside = (R-edge)*metres;
+    float hole = smoothstep(.64,.76, vnoise(m*vec3(.27,.40,.27)+vec3(uT*.04,31.,2.)))*smoothstep(.15,.5,R);
+    float core = 1.3*exp(-R*R*3.);
+    float wave = .5*sin(dot(m,vec3(.75,.35,.55)) + 5.*vnoise(m*.21) - uT*.8);          // density waves travelling through the body
+    return core + wave - 3.2*hole - 5.*max(outside,0.);
+  }
+  vec3 shoalForce(vec3 p){
+    const vec2 e = vec2(.45,0.); float c = shoalPotential(p);
+    return vec3(shoalPotential(p+e.xyy)-c, shoalPotential(p+e.yxy)-c, shoalPotential(p+e.yyx)-c)/e.x;
+  }
+
+  // Preferred heading: a slow mill around a tilted axis, disturbed by a divergence-free (ABC) flow.
+  vec3 streamDir(vec3 p){
+    vec3 r = p-uHome, q = r/uRadii, a = p*.42+vec3(uT*.021,1.7,-uT*.017), b = p*.95+vec3(4.,uT*.05,2.);
+    vec3 mill = cross(normalize(vec3(.22,1.,.14)), q)*uRadii/uRadii.x;
+    vec3 curl = vec3(sin(a.z)+cos(a.y), .35*(sin(a.x)+cos(a.z)), sin(a.y)+cos(a.x)) + .35*vec3(sin(b.z)+cos(b.y), .4*(sin(b.x)+cos(b.z)), sin(b.y)+cos(b.x));
+    return normalize(mill*2.2 + curl*.42 + vec3(1e-4));
+  }
+`;
+
+const FISH_SPLAT_VERT = /* glsl */`
+  uniform sampler2D uPos, uVel; uniform float uSeed;
+  flat out vec4 vAdd;
+  void main(){
+    int w = textureSize(uPos,0).x; ivec2 id = ivec2(gl_VertexID%w, gl_VertexID/w);
+    // Random offset of up to half a cell: on average a trilinear splat, for the price of one point.
+    vec3 c = floor(toCells(texelFetch(uPos,id,0).xyz) + hash33(vec3(id,uSeed)) - .5);
+    vAdd = vec4(texelFetch(uVel,id,0).xyz, 1.);
+    bool inside = all(greaterThanEqual(c,vec3(0.))) && all(lessThan(c,CELLS));
+    gl_Position = inside ? vec4((sliceOrigin(c.y)+c.xz+.5)/ATLAS*2.-1., 0., 1.) : vec4(2.,2.,2.,1.);
+    gl_PointSize = 1.;
+  }`;
+
+const FISH_BLUR_FRAG = /* glsl */`
+  uniform sampler2D uRaw; out vec4 o;
+  void main(){
+    vec2 t = floor(gl_FragCoord.xy/CELLS.xz); vec3 c = vec3(gl_FragCoord.xy-.5-t*CELLS.xz, t.x+t.y*TILES.x).xzy;
+    vec4 s = vec4(0.);
+    for(int k=-1;k<=1;k++) for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+      vec3 n = c+vec3(i,k,j); if(any(lessThan(n,vec3(0.)))||any(greaterThanEqual(n,CELLS))) continue;
+      vec3 w = 1.-.5*abs(vec3(i,k,j));
+      s += w.x*w.y*w.z*texelFetch(uRaw, ivec2(sliceOrigin(n.y)+n.xz), 0);
+    }
+    o = s/8.;
+  }`;
+
+const FISH_SLOT_VERT = /* glsl */`
+  uniform sampler2D uPos;
+  flat out vec4 vAdd;
+  void main(){
+    int w = textureSize(uPos,0).x; vec3 p = texelFetch(uPos, ivec2(gl_VertexID%w, gl_VertexID/w), 0).xyz - uHome;
+    vAdd = vec4(p, 1.);
+    gl_Position = vec4((vec2(slotTexel(ivec3(floor(p/SLOT))))+.5)/float(SLOT_MASK+1u)*2.-1., 0., 1.);
+    gl_PointSize = 1.;
+  }`;
+
+const FISH_POINT_FRAG = /* glsl */`flat in vec4 vAdd; out vec4 o; void main(){ o = vAdd; }`;
+
+const FISH_STATE_OUT = /* glsl */`
+  layout(location=0) out vec4 oPos;    // xyz, tail-beat phase (cycles, wraps at 64)
+  layout(location=1) out vec4 oVel;    // xyz, smoothed yaw rate (rad/s, + = to the fish's right)
+  layout(location=2) out vec4 oLight;  // share of sunlight that gets here past whale and shoal, share of ambient light, alarm, -
+`;
+
+const FISH_INIT_FRAG = /* glsl */`
+  uniform vec4 uSph[24];
+  void main(){
+    vec3 p = uHome; float best = -1e9;
+    for(int i=0;i<160;i++){                                   // rejection-sample the living shape
+      vec4 h = vec4(hash33(vec3(gl_FragCoord.xy,i)), hash12(gl_FragCoord.yx+float(i)*1.7));
+      vec3 c = uHome+(h.xyz*2.-1.)*uRadii*1.5; float v = shoalPotential(c)-log(h.w+1e-4);
+      for(int s=0;s<24;s++) if(distance(c,uSph[s].xyz)<uSph[s].w+1.) v = -1e9;
+      if(v>best){ best = v; p = c; }
+      if(v>1.8) break;                                        // accepted: h.w < exp(potential-1.8)
+    }
+    oPos = vec4(p, hash12(gl_FragCoord.xy)*64.);
+    oVel = vec4(streamDir(p)*mix(.8,1.2,hash12(gl_FragCoord.yx+5.)), 0.);
+    oLight = vec4(1.,1.,0.,0.);
+  }`;
+
+const FISH_STEP_FRAG = /* glsl */`
+  uniform sampler2D uPos, uVel, uLight, uSlots;
+  uniform vec4 uSph[24]; uniform vec3 uWhaleVel, uCam;
+  uniform float uDt, uShade;                                  // uShade = light blocked per fish-per-cell and metre
+
+  void main(){
+    ivec2 id = ivec2(gl_FragCoord.xy);
+    vec4 P = texelFetch(uPos,id,0), V = texelFetch(uVel,id,0);
+    vec4 r = vec4(hash33(vec3(id,1.)), hash12(vec2(id)+31.));  // this fish's character
+    vec3 p = P.xyz; float speed = max(length(V.xyz),.05); vec3 h = V.xyz/speed;
+
+    // --- neighbourhood from the coarse field
+    vec4 f = fieldAt(p); float rho = f.w; vec3 mean = f.xyz/max(rho,1e-3); float meanSpeed = length(mean);
+    const vec2 e = vec2(CELL,0.);
+    vec3 grad = vec3(fieldAt(p+e.xyy).w-fieldAt(p-e.xyy).w, fieldAt(p+e.yxy).w-fieldAt(p-e.yxy).w, fieldAt(p+e.yyx).w-fieldAt(p-e.yyx).w)/(2.*CELL);
+    // Pressure toward the living shape: zero where density already is proportional to exp(potential).
+    vec3 press = shoalForce(p) - grad/(rho+.6);
+    press /= 1.+.30*length(press);
+    vec3 rel = p-uHome; float stray = smoothstep(1.3,1.9,length(rel/uRadii));      // far out the pull home takes over
+    press = mix(press, -3.*normalize(rel), stray); float urge = length(press);
+
+    // --- whale: watch the volume it will sweep in the next moments, not just where it is
+    float reach = mix(3.,4.6,r.x), threat = 0.; vec3 away = vec3(0.);
+    for(int i=0;i<24;i++){
+      vec3 d = p-uSph[i].xyz; d -= uWhaleVel*clamp(dot(d,uWhaleVel)/max(dot(uWhaleVel,uWhaleVel),1e-3), 0., .9);
+      float L = max(length(d),1e-3), w = 1.-smoothstep(.5, reach, L-uSph[i].w);
+      away += d/L*w*w; threat = max(threat,w);
+    }
+    // Part sideways instead of racing ahead of the whale.
+    vec3 wd = uWhaleVel/max(length(uWhaleVel),1e-3), jitter = hash33(vec3(id,floor(uT*2.+r.w*7.)))*2.-1.;
+    away = away-.75*wd*dot(away,wd); away = normalize(away+.07*jitter+vec3(0.,1e-4,0.));
+
+    // --- lens: open up calmly around the camera
+    vec3 cd = p-uCam; float cl = max(length(cd),1e-3), near = 1.-smoothstep(.75,1.7,cl);
+
+    // --- squeezed between diver and whale: fish leave the line from one to the other, so the lens gets a view
+    vec3 toWhale = uSph[3].xyz-uCam; float gap = length(toWhale); toWhale /= max(gap,1e-3);
+    float along = clamp(dot(cd,toWhale),0.,gap); vec3 off = cd-toWhale*along; float ol = max(length(off),1e-3), wide = .55+.13*along;
+    float squeeze = (1.-smoothstep(wide,wide*2.4,ol))*(1.-smoothstep(12.,17.,gap))*step(.3,along)*step(r.z,.86);
+
+    // --- steer
+    vec3 want = mix(1.3,.35,smoothstep(1.,2.6,urge))*mean/max(meanSpeed,.2) + .75*streamDir(p) + .85*press*vec3(1.,.6,1.) + .22*jitter + 2.*near*cd/cl + 2.4*squeeze*off/ol;
+    // Frightened fish still follow each other: they peel away as one sheet and spread out where it gets crowded.
+    vec3 flee = away*3.2 + 1.2*mean/max(meanSpeed,.2) - .5*grad/(rho+.6) + 1.6*squeeze*off/ol;
+    want = mix(want, flee, threat*threat*(3.-2.*threat));
+    want = normalize(want+h*.4);
+    float maxTurn = mix(2.0, 8., threat)*uDt, ang = acos(clamp(dot(h,want),-1.,1.));
+    vec3 side = want-h*dot(h,want); float sl = length(side);
+    float turn = min(ang*(1.-exp(-uDt*mix(4.,14.,threat))), maxTurn);
+    vec3 n = sl>1e-4 ? normalize(h*cos(turn)+side/sl*sin(turn)) : h;
+    float pitch = mix(.26,.72,threat);                        // shoaling fish swim level, only fright makes them dive
+    n.y += (clamp(n.y,-pitch,pitch)-n.y)*(1.-exp(-uDt*6.)); n = normalize(n);
+    vec3 right = normalize(cross(h,vec3(0.,1.,0.)));
+    float yaw = mix(dot(n-h,right)/uDt, V.w, exp(-uDt*7.));
+
+    // --- speed: fright, or neighbours in a hurry; stragglers hurry too. Quick to burst, slow to calm down.
+    float cruise = mix(.8,1.2,r.y);
+    float goal = max(cruise+.7*smoothstep(1.7,2.8,urge), .93*meanSpeed);
+    goal = mix(goal, mix(3.,4.,r.z), max(smoothstep(.12,.8,threat), .45*squeeze));
+    speed = mix(goal, speed, exp(-uDt*(goal>speed ? 5. : .8)));
+
+    // --- keep a body-width of distance to individual neighbours: a sideways drift, not a turn
+    vec3 drift = vec3(0.); ivec3 cell = ivec3(floor(rel/SLOT));
+    for(int k=-1;k<=1;k++) for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+      vec4 s = texelFetch(uSlots, slotTexel(cell+ivec3(i,j,k)), 0); vec3 d = rel-s.xyz;
+      d -= n*dot(d,n)*.45;                                    // fish are long: more room ahead than beside
+      float L = length(d); if(s.w>.5 && L>.02) drift += d/L*max(1.-L/.26,0.);
+    }
+    drift = drift*1.1 + press*vec3(.05,.10,.05);
+    drift /= 1.+length(drift);
+
+    p += (n*speed + drift)*uDt;
+    // Nothing passes through whale or lens, whatever the steering did.
+    for(int i=0;i<24;i++){ vec3 d = p-uSph[i].xyz; float L = max(length(d),1e-3); p += d/L*max(uSph[i].w+.28-L,0.); }
+    cd = p-uCam; cl = max(length(cd),1e-3); p += cd/cl*max(.72-cl,0.);
+    p.y = min(p.y,-2.);
+
+    // --- light: march through the shoal toward the sun
+    float od = 0.; for(int i=0;i<8;i++) od += fieldAt(p+uSunDir*(float(i)*1.2+.5)).w;
+    vec4 light = vec4(sunShadow(p)*exp(-od*1.2*uShade), exp(-(od*.45+rho*1.2)*uShade), threat, 0.);
+
+    // Tail beat: ~.65 body lengths per beat.
+    float beat = min(1.+speed*4.6, 11.);
+    oPos = vec4(p, mod(P.w+beat*uDt,64.));
+    oVel = vec4(n*speed, yaw);
+    oLight = mix(light, texelFetch(uLight,id,0), exp(-uDt*8.));
+    if(!(dot(p,p)<1e6)){ oPos = vec4(uHome+r.xyz,0.); oVel = vec4(1.,0.,0.,0.); }  // a NaN must not live on
+  }`;
+
+/* ---------------------------------------------------------------- the animal
+   Rest pose in body lengths: x = .40 at the snout running back to -.60 at the tail tips, +Y dorsal, +Z right side.
+   attribute part: x = distance from the snout (0..1), y = height on the body (-1 belly .. 1 back), z = 0 body, 1 tail/dorsal/anal fin, 2 paired fins */
+const FISH_X0 = .40;
+const FISH_PROFILE = [ // s, top, bottom, half width
+  [0, .004, -.007, .004], [.012, .016, -.019, .011], [.03, .027, -.031, .019], [.08, .047, -.052, .033], [.15, .065, -.074, .045], [.25, .084, -.097, .053], [.38, .094, -.112, .056],
+  [.50, .090, -.107, .051], [.62, .072, -.084, .039], [.74, .046, -.050, .023], [.82, .029, -.030, .012], [.88, .025, -.026, .006]];
+function fishProfile(s) {
+  let i = 0; while (i < FISH_PROFILE.length - 2 && FISH_PROFILE[i + 1][0] < s) i++;
+  const a = FISH_PROFILE[i], b = FISH_PROFILE[i + 1], z = FISH_PROFILE[Math.max(i - 1, 0)], c = FISH_PROFILE[Math.min(i + 2, FISH_PROFILE.length - 1)];
+  const u = clamp((s - a[0]) / (b[0] - a[0]));
+  return [1, 2, 3].map(k => { // Catmull-Rom on the non-uniform table
+    const m0 = (b[k] - z[k]) / (b[0] - z[0] || 1) * (b[0] - a[0]), m1 = (c[k] - a[k]) / (c[0] - a[0]) * (b[0] - a[0]);
+    return (2 * u ** 3 - 3 * u * u + 1) * a[k] + (u ** 3 - 2 * u * u + u) * m0 + (3 * u * u - 2 * u ** 3) * b[k] + (u ** 3 - u * u) * m1;
+  });
+}
+
+// rings: positions along the body; segments: vertices around it; fins: list of { kind, rows: [[ [s,y,z], [s,y,z] ], ...] } quad strips
+function fishGeometry(rings, segments, fins) {
+  const pos = [], nor = [], part = [], idx = [];
+  const vert = (s, y, z, n, h, kind) => { pos.push(FISH_X0 - s, y, z); nor.push(...n); part.push(s, h, kind); return pos.length / 3 - 1; };
+  const surface = (s, a) => { // back rounded, belly drawn to a keel
+    const [t, b, w] = fishProfile(s), c = Math.cos(a), q = Math.sin(a), mid = (t + b) * .5;
+    return new THREE.Vector3(FISH_X0 - s, c > 0 ? mid + (t - mid) * c : mid + (mid - b) * c, w * Math.sign(q) * Math.abs(q) ** (c > 0 ? .85 : 1.15));
+  };
+  const nose = vert(0, -.001, 0, [1, 0, 0], 0, 0);
+  rings.forEach((s, r) => {
+    for (let k = 0; k < segments; k++) {
+      const a = k / segments * Math.PI * 2, e = .02, p = surface(s, a);
+      const n = surface(Math.min(s + e, .88), a).sub(surface(s - e, a)).cross(surface(s, a + e).sub(surface(s, a - e))).normalize();
+      vert(s, p.y, p.z, n.toArray(), Math.cos(a), 0);
+      const i = nose + 1 + r * segments + k, j = nose + 1 + r * segments + (k + 1) % segments;
+      if (r === 0) idx.push(nose, i, j); else idx.push(i - segments, i, j - segments, j - segments, i, j);
+    }
+  });
+  for (const { kind, rows } of fins) {
+    const first = pos.length / 3;
+    for (const row of rows) for (const [s, y, z] of row) vert(s, y, z, [0, 0, 1], 0, kind);
+    for (let i = 0; i < rows.length - 1; i++) { // both faces; the shader turns the normal to the viewer
+      const a = first + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('part', new THREE.Float32BufferAttribute(part, 3)); g.setIndex(idx);
+  return g;
+}
+
+const fishNearGeometry = () => {
+  const tail = y => ({ kind: 1, rows: [[[.850, 0, 0], [.850, y * .022, 0]], [[.918, 0, 0], [.900, y * .056, 0]], [[.938, y * .040, 0], [.955, y * .100, 0]], [[.985, y * .108, 0], [1, y * .128, 0]]] });
+  const pectoral = z => ({ kind: 2, rows: [[[.196, -.052, z * .044], [.206, -.070, z * .039]], [[.262, -.070, z * .068], [.258, -.092, z * .060]], [[.318, -.090, z * .078], [.305, -.103, z * .072]]] });
+  const pelvic = z => ({ kind: 2, rows: [[[.485, -.104, z * .012], [.515, -.103, z * .012]], [[.530, -.134, z * .026], [.552, -.126, z * .024]]] });
+  return fishGeometry([.010, .04, .09, .16, .25, .36, .48, .60, .71, .80, .87], 10, [tail(1), tail(-1), pectoral(1), pectoral(-1), pelvic(1), pelvic(-1),
+    { kind: 1, rows: [[[.400, .086, 0], [.438, .146, 0]], [[.470, .086, 0], [.492, .122, 0]], [[.545, .078, 0], [.560, .094, 0]]] },
+    { kind: 1, rows: [[[.665, -.066, 0], [.690, -.094, 0]], [[.735, -.047, 0], [.752, -.064, 0]], [[.800, -.030, 0], [.818, -.040, 0]]] }]);
+};
+const fishFarGeometry = () => fishGeometry([.09, .34, .62, .86], 4, [
+  { kind: 1, rows: [[[.85, .022, 0], [1, .125, 0]], [[.915, 0, 0], [.915, 0, 0]], [[.85, -.022, 0], [1, -.125, 0]]] }]);
+
+const FISH_VERT = /* glsl */`
+  in vec3 part;
+  uniform sampler2D uPos, uPrev, uVel, uPrevVel, uLight;
+  uniform float uBlend, uNear, uPixel, uLodPixels;            // uPixel = metres covered by one pixel at 1 m
+  out vec3 vN, vV; out vec4 vB; out float vSun;
+  flat out vec3 vSide, vFwd, vTrans, vFog, vBack; flat out vec4 vRnd; flat out vec4 vLit;
+
+  void main(){
+    int w = textureSize(uPos,0).x; ivec2 id = ivec2(gl_InstanceID%w, gl_InstanceID/w);
+    vec4 P = texelFetch(uPos,id,0), P0 = texelFetch(uPrev,id,0);
+    vec3 c = mix(P0.xyz, P.xyz, uBlend), toCam = cameraPosition-c; float dist = length(toCam);
+    vec4 rnd = vec4(hash33(vec3(id,7.)), hash12(vec2(id)+3.7));
+    float len = mix(.22,.30,rnd.x), px = dist*uPixel;          // px: metres per pixel at this fish
+
+    // Drop instances of the other level of detail, behind the camera, off screen or touching the lens - before any real work.
+    vec4 clip = projectionMatrix*viewMatrix*vec4(c,1.); vec2 margin = vec2(projectionMatrix[0][0],projectionMatrix[1][1])*len;
+    bool isNear = len/px > uLodPixels*mix(.85,1.15,rnd.w);
+    if(isNear != (uNear>.5) || dist<.45 || clip.w<.05 || any(greaterThan(abs(clip.xy), clip.w+margin))){ gl_Position = vec4(2.,2.,2.,1.); return; }
+
+    vec4 V = mix(texelFetch(uPrevVel,id,0), texelFetch(uVel,id,0), uBlend); vec4 lit = texelFetch(uLight,id,0);
+    float speed = length(V.xyz), effort = smoothstep(.9,3.2,speed);
+    float phase = P0.w + mod(P.w-P0.w+64.,64.)*uBlend;
+
+    // --- frame: bank into turns, wobble a little; now and then a fish rolls and flashes, and waves of that run through the shoal
+    vec3 F = normalize(V.xyz), R = normalize(cross(F,vec3(0.,1.,0.)));
+    F = normalize(F + R*.07*sin(uTime*mix(.5,1.1,rnd.w)+rnd.y*80.) + vec3(0.,.05*sin(uTime*mix(.4,.9,rnd.x)+rnd.z*70.),0.));
+    R = normalize(cross(F,vec3(0.,1.,0.))); vec3 Up = cross(R,F);
+    float wobble = .16*sin(uTime*mix(.7,1.6,rnd.y)+rnd.z*40.) + .10*sin(uTime*2.3+rnd.w*50.);
+    float flash = pow(max(sin(uTime*mix(.5,.9,rnd.z)+rnd.y*60.),0.),40.)*(rnd.w>.5?.8:-.8);
+    float wave = pow(vnoise(c*.33+vec3(uTime*.8,0.,-uTime*.6)),4.)*1.2;
+    float roll = clamp(V.w*.38,-.9,.9) + wobble*(1.+effort) + flash + wave;
+    vec3 U1 = Up*cos(roll)+R*sin(roll), R1 = R*cos(roll)-Up*sin(roll);
+
+    // --- body wave growing toward the tail, plus the bend of a turning fish
+    float s = part.x, k = 6.2832*.95, a = 6.2832*phase-k*s, amp = mix(.030,.085,max(effort,.35*sin(uTime*.7+rnd.y*30.)+.35));
+    float q = max(s-.18,0.)/.82, env = amp*(.12+q*q), dEnv = amp*2.*q/.82, bend = clamp(V.w*len/(2.*max(speed,.8))*1.6,-.30,.30);   // the body lies on its own turning circle
+    float z = env*sin(a) + bend*(s-.35)*(s-.35), dz = dEnv*sin(a)-env*k*cos(a)+2.*bend*(s-.35);
+    vec3 T = normalize(vec3(1.,0.,-dz)), S = vec3(-T.z,0.,T.x);
+
+    // --- never thinner than about a pixel; the fragment shader pays the extra width back as transparency
+    vec2 grow = max(vec2(1.), 1.3*px/(len*vec2(.20,.11)));
+    vec3 l = vec3(FISH_X0-s,0.,z) + vec3(0.,position.y*grow.x,0.) + S*position.z*grow.y;
+    vec3 n = T*normal.x + vec3(0.,normal.y,0.) + S*normal.z;
+    vec3 wp = c + (F*l.x + U1*l.y + R1*l.z)*len, v = toCam/dist;
+    float broad = abs(dot(v,R1)), cover = 1./mix(grow.y,grow.x,broad);
+
+    vN = F*n.x + U1*n.y + R1*n.z; vSide = R1; vFwd = F; vV = cameraPosition-wp;
+    vB = vec4(s, part.y, position.y, part.z); vRnd = rnd;
+    vSun = min(mix(1.,caustic(wp),.7), 2.4);                     // one sample per vertex: tame the hottest filaments
+    vLit = vec4(lit.x, lit.y, c.y, cover);
+    vTrans = exp(-uC*dist); vFog = waterInscatter(cameraPosition.y, -v, dist); vBack = waterBackground(cameraPosition.y, -v);
+    gl_Position = projectionMatrix*viewMatrix*vec4(wp,1.);
+  }`;
+
+const FISH_FRAG = /* glsl */`
+  in vec3 vN, vV; in vec4 vB; in float vSun;
+  flat in vec3 vSide, vFwd, vTrans, vFog, vBack; flat in vec4 vRnd; flat in vec4 vLit;
+  out vec4 o;
+
+  void main(){
+    vec3 V = normalize(vV), N = normalize(vN); float s = vB.x, h = vB.y, y = vB.z;
+    float px = max(fwidth(s),fwidth(y));                      // one pixel, in body lengths: every detail fades by this
+    vec3 dw = downwell(vLit.z), sun = uSunE*dw*vSun*vLit.x;
+    vec3 L; float solid = 1.;
+
+    if(vB.w>.5){
+      // --- fins: thin, dusky, translucent; light passes through them
+      if(dot(N,V)<0.) N = -N;
+      float fan = s>.84 ? atan(y,s-.80)*62. : (s-abs(y)*.6)*330.;                 // fin rays spread from the root
+      float rays = mix(1., .80+.20*sin(fan), 1.-smoothstep(.001,.0035,px));
+      float nl = dot(N,uSunDir);
+      L = vec3(.20,.23,.22)*rays/PI*(sun*(max(nl,0.)+.6*max(-nl,0.)+.15) + ambientE(N,vLit.z)*vLit.y);
+      L += (waterEnv(vLit.z,reflect(-V,N))*vLit.y + sun*.4*ggx(N,V,uSunDir,.35))*.12;
+      solid = vB.w>1.5 ? .40 : mix(1.,.55,smoothstep(.86,.95,s))*mix(.62,1.,step(.84,s));
+    } else {
+      vec3 S = vSide*(dot(N,vSide)<0.?-1.:1.), up = cross(vSide,vFwd);
+      float fine = 1.-smoothstep(.003,.010,px), head = 1.-smoothstep(.165,.195,s-.35*y);
+      float mottle = vnoise(vec3(s*26.,y*60.,vRnd.x*90.)), patchy = vnoise(vec3(s*15.,y*24.,vRnd.z*80.+5.));
+      float back = smoothstep(.36-px*6.,.52+px*6., h+(mottle-.5)*.20), belly = smoothstep(-.50,-.86,h);
+
+#ifdef NEAR_FISH
+      // Scale rows: each scale is a tiny mirror with its own tilt, on top of slow undulations of the skin.
+      vec2 g = vec2(s*46., y*84.), q = fract(g)-.5, q2 = fract(g+.5)-.5, id = floor(g);        // two offset lattices, nearest centre wins: hexagons
+      if(dot(q2*vec2(1.7,1.),q2*vec2(1.7,1.)) < dot(q*vec2(1.7,1.),q*vec2(1.7,1.))){ q = q2; id = floor(g+.5)+.5; }
+      float scaly = fine*(1.-head), rim = smoothstep(-.02,.30,q.x+q.y*q.y*1.2)*scaly;          // darker toward the free rear edge
+      float row = vnoise(vec3(s*9.,y*95.,vRnd.y*70.)); vec2 scaleTilt = (hash22(id*2.+vRnd.xy*70.)-.5)*scaly*vec2(.24,.26);
+#else
+      const float rim = 0., row = .5; const vec2 scaleTilt = vec2(0.);   // smaller than a pixel at this distance
+#endif
+      vec2 tilt = scaleTilt + (vec2(mottle,patchy)-.5)*vec2(.30,.55)*(1.-smoothstep(.01,.03,px));
+
+      vec3 alb = mix(vec3(.24,.27,.28), mix(vec3(.010,.030,.040),vec3(.028,.078,.078),mottle), back);
+      alb = mix(alb, vec3(.62,.64,.62), belly);
+      float mirror = mix(mix(.80,.17,back), .34, belly)*mix(1., .55+.9*row, .7*(1.-smoothstep(.004,.014,px)));
+      vec3 tint = mix(vec3(1.05,1.,.95), mix(vec3(.80,1.02,.90),vec3(.98,.92,1.05),vRnd.y), smoothstep(-.2,.45,h));
+
+      float ink = 0.;
+#ifdef NEAR_FISH
+      // Lateral spots, gill cover, mouth. Lines fade as they get thinner than a pixel.
+      float cellS = floor(s*15.), spot = length(vec2(s-(cellS+.5)/15., y-.026-.004*sin(cellS*2.+vRnd.z*9.)));
+      ink = (1.-smoothstep(.0035,.0095+px,spot))*step(.22,s)*step(s,.80)*step(.4,hash12(vec2(cellS,vRnd.w*50.)))*.6*fine;
+      float gill = length(vec2(s-.098,(y+.006)*.92))-.088, mouth = y+.004+s*.42;
+      ink = max(ink, .55*exp(-pow(max(gill,-gill*3.)/(.0045+px),2.))*step(.12,s)*fine);
+      ink = max(ink, .7*exp(-pow(mouth/(.0016+px),2.))*step(s,.042)*fine*.0016/(.0016+px*.5));
+#endif
+      alb *= (1.-ink)*(1.-.35*rim); mirror *= (1.-ink)*(1.-.40*rim);
+      float stalk = smoothstep(.80,.88,s); alb = mix(alb,vec3(.16,.19,.19),stalk*.7); mirror *= 1.-.7*stalk;  // silver runs out into the tail fin
+
+      // Flanks reflect as upright mirrors whatever the curvature of the body (guanine platelets stand vertical).
+      vec3 M = normalize(mix(N, S, .55*(1.-back)*(1.-belly*.7)) + (vFwd*tilt.x + up*tilt.y)*(1.-back*.5));
+      float rough = mix(mix(.24,.40,back), .42, smoothstep(.004,.03,px));
+      vec3 r = reflect(-V,M), env = .5*(waterEnv(vLit.z,r) + waterEnv(vLit.z,normalize(r+vec3(0.,.6,0.)))); // platelets scatter, mostly up and down
+      float glint = .55*ggx(M,V,uSunDir,rough) + .45*ggx(M,V,uSunDir,.58);
+      vec3 E = sun*max(dot(N,uSunDir),0.) + ambientE(N,vLit.z)*vLit.y;
+      L = alb/PI*E + (env*vLit.y + sun*glint)*mirror*tint;
+
+      // Eye: big dark pupil in a silvery ring hardly brighter than the head around it, under a wet cornea.
+      float eye = length(vec2(s-.072,y-.010)), pupil = 1.-smoothstep(.0105-px*.5,.0130+px*.5,eye), ball = 1.-smoothstep(.0215-px*.5,.0235+px*.5,eye);
+      vec3 iris = L*(.35+.75*smoothstep(.0235,.017,eye))+vec3(.13,.13,.10)/PI*E;
+      vec3 cornea = env*.06 + sun*.20*ggx(normalize(N+(vFwd*(.072-s)+up*(y-.010))*36.),V,uSunDir,.13);
+      L = mix(L, mix(iris, vec3(.002,.003,.004)*E, pupil)+cornea, ball*(1.-smoothstep(.012,.03,px)));
+    }
+    // Through a fin, or beside a fish thinner than a pixel, you see the open water behind.
+    o = vec4(mix(vBack, L*vTrans+vFog, solid*vLit.w), 1.);
+  }`;
+
+function createFish({ renderer, quality, whaleSpheres }) {
+  const size = quality.fishTex, count = size * size;
+  const STEP = 1 / 30, WARM_STEP = 1 / 12, WARM_STEPS = 60;
+  const bodyScale = clamp(Math.cbrt(count / 36864), .72, 1.3);   // smaller or larger shoals keep the same density
+
+  const state = () => makeRT(size, size, { count: 3, type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  let cur = state(), prev = state();
+  for (const s of [cur, prev]) s.textures[1].type = s.textures[2].type = THREE.HalfFloatType;   // only positions need 32 bits; some phones allow no more
+  const raw = makeRT(448, 132, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), field = makeRT(448, 132);
+  const slots = makeRT(512, 512, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+
+  const spheres = Array.from({ length: 24 }, () => new THREE.Vector4());
+  const sim = waterUniforms({
+    uPos: { value: null }, uVel: { value: null }, uLight: { value: null }, uRaw: { value: raw.texture }, uField: { value: field.texture }, uSlots: { value: slots.texture },
+    uHome: { value: new THREE.Vector3() }, uRadii: { value: new THREE.Vector3(11.5, 3.9, 8.6).multiplyScalar(bodyScale) }, uT: { value: 0 }, uDt: { value: STEP }, uSeed: { value: 0 },
+    uSph: { value: spheres }, uWhaleVel: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3(0, 1e3, 0) }, uShade: { value: .022 },
+  });
+
+  const points = (vertexShader, blend) => {
+    const g = new THREE.BufferGeometry(); g.setDrawRange(0, count);   // no attributes: the vertex shader goes by gl_VertexID
+    const m = new THREE.Points(g, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader, fragmentShader: FISH_POINT_FRAG, uniforms: sim, depthTest: false, depthWrite: false,
+      ...(blend ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true } : { blending: THREE.NoBlending }) }));
+    m.frustumCulled = false; const scene = new THREE.Scene(); scene.add(m); PENDING_SHADERS.push({ scene, camera: new THREE.Camera() }); return scene;
+  };
+  const splat = points(NOISE_GLSL + FISH_GRID_GLSL + FISH_SPLAT_VERT, true);
+  const fillSlots = points(FISH_GRID_GLSL + FISH_SLOT_GLSL + FISH_SLOT_VERT, false);
+  const pass = frag => new FullscreenPass(frag, sim, { blending: THREE.NoBlending });
+  const blur = pass(FISH_GRID_GLSL + FISH_BLUR_FRAG);
+  const init = pass(FISH_STATE_OUT + NOISE_GLSL + FISH_GRID_GLSL + FISH_SHAPE_GLSL + FISH_INIT_FRAG);
+  const step = pass(FISH_STATE_OUT + NOISE_GLSL + WATER_GLSL + FISH_GRID_GLSL + FISH_FIELD_GLSL + FISH_SLOT_GLSL + FISH_SHAPE_GLSL + FISH_STEP_FRAG);
+  const eye = new THREE.Camera(), oldClear = new THREE.Color();
+
+  function drawPoints(scene, target) {
+    const rt = renderer.getRenderTarget(), alpha = renderer.getClearAlpha(); renderer.getClearColor(oldClear);
+    renderer.setRenderTarget(target); renderer.setClearColor(0x000000, 0); renderer.clear(true, false, false);
+    const ac = renderer.autoClear; renderer.autoClear = false; renderer.render(scene, eye); renderer.autoClear = ac;
+    renderer.setRenderTarget(rt); renderer.setClearColor(oldClear, alpha);
+  }
+
+  // The shoal wanders a little around its home; everything else about it is decided on the GPU.
+  const setTime = t => {
+    sim.uT.value = t;
+    sim.uHome.value.set(1.4 * Math.sin(t * .071), .7 * Math.sin(t * .093 + 1), 1.2 * Math.sin(t * .057 + 2)).add(SCHOOL_CENTER);
+    const s = whaleS(t), e = .05; pathPoint(s + e, sim.uWhaleVel.value).sub(pathPoint(s)).multiplyScalar(whalePathLength / LOOP_SECONDS / e);
+  };
+  function advance(t, dt) {
+    setTime(t); sim.uDt.value = dt; sim.uSeed.value = Math.round(t * 30) % 997;
+    sim.uPos.value = cur.textures[0]; sim.uVel.value = cur.textures[1]; sim.uLight.value = cur.textures[2];
+    drawPoints(splat, raw); blur.render(renderer, field); drawPoints(fillSlots, slots);
+    step.render(renderer, prev); [cur, prev] = [prev, cur];
+  }
+
+  let simTime = 0, lastT = Infinity; const lastSpheres = spheres.map(() => new THREE.Vector4());
+  const P = new THREE.Vector3(), Q = new THREE.Vector3();
+
+  // Slide today's whale back along its path to where it was at time t (only used while pre-warming).
+  function railSpheres(now, t) {
+    const s0 = whaleS(now), ds = (t - now) * whalePathLength / LOOP_SECONDS, tan = pathTangent(s0), c = pathPoint(s0);
+    whaleSpheres.forEach((w, i) => {
+      const ahead = P.set(w.x, w.y, w.z).sub(c).dot(tan);
+      P.set(w.x, w.y, w.z).sub(pathPoint(s0 + ahead, Q)).add(pathPoint(s0 + ahead + ds, Q)); spheres[i].set(P.x, P.y, P.z, w.w);
+    });
+  }
+
+  function reset(t) {
+    const t0 = t - WARM_STEP * WARM_STEPS;
+    railSpheres(t, t0); setTime(t0); init.render(renderer, cur);
+    for (let i = 1; i <= WARM_STEPS; i++) { const ti = t0 + i * WARM_STEP; railSpheres(t, ti); advance(ti, WARM_STEP); }
+    simTime = lastT = t; whaleSpheres.forEach((w, i) => lastSpheres[i].copy(w));
+    // Two states a step apart, so drawing can start interpolating at once.
+    advance(simTime += STEP, STEP);
+  }
+
+  function update(t, dt, camera) {
+    if (camera) sim.uCam.value.copy(camera.position);
+    if (t < lastT || t - lastT > 2) reset(t);                          // also true on the very first call
+    if (t - simTime > STEP * 5) simTime = t - STEP * 5;                // a slow machine skips time instead of piling up work
+    while (simTime < t) {                                              // simulate one step past t, draw in between
+      simTime += STEP; const k = t > lastT ? (simTime - lastT) / (t - lastT) : 1;
+      whaleSpheres.forEach((w, i) => spheres[i].copy(lastSpheres[i]).lerp(w, k));
+      advance(simTime, STEP);
+    }
+    lastT = t; whaleSpheres.forEach((w, i) => lastSpheres[i].copy(w));
+    draw.uPos.value = cur.textures[0]; draw.uVel.value = cur.textures[1]; draw.uLight.value = cur.textures[2];
+    if (camera) { // leave the detailed mesh out altogether when no fish can be large enough on screen to need it
+      const focal = camera.projectionMatrix.elements[5] * renderer.getDrawingBufferSize(viewport).y / 2;
+      group.children[0].visible = extent.distanceToPoint(camera.position) < .30 * focal / (.85 * draw.uLodPixels.value);
+    }
+    draw.uPrev.value = prev.textures[0]; draw.uPrevVel.value = prev.textures[1]; draw.uBlend.value = 1 - (simTime - t) / STEP;
+  }
+
+  // --- drawing
+  const draw = waterUniforms({ uPos: { value: null }, uPrev: { value: null }, uVel: { value: null }, uPrevVel: { value: null }, uLight: { value: null },
+    uBlend: { value: 1 }, uPixel: { value: .001 }, uLodPixels: { value: 44 } });
+  const group = new THREE.Group(), viewport = new THREE.Vector2(), extent = new THREE.Sphere(sim.uHome.value, sim.uRadii.value.x * 1.9);  // follows the shoal
+  for (const [near, geometry] of [[1, fishNearGeometry()], [0, fishFarGeometry()]]) {
+    geometry.instanceCount = count;
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms: { ...draw, uNear: { value: near } }, defines: near ? { NEAR_FISH: 1 } : {},
+      vertexShader: `#define FISH_X0 ${FISH_X0.toFixed(2)}\n` + NOISE_GLSL + WATER_GLSL + FISH_VERT, fragmentShader: NOISE_GLSL + WATER_GLSL + FISH_FRAG }));
+    geometry.boundingSphere = extent;
+    mesh.onBeforeRender = (r, _, camera) => { // pixel footprint of whatever target we are being drawn into
+      const h = r.getRenderTarget()?.height ?? r.getDrawingBufferSize(viewport).y;
+      draw.uPixel.value = 2 / (camera.projectionMatrix.elements[5] * h);
+    };
+    group.add(mesh);
+  }
+  return { group, count, update, reset };
+}
+
+/* ============================================================================
+   DIRECTOR — a looping film of nine long takes, cut like a wildlife sequence.
+   Every take is written against the whale's own path, so the animal is always where the
+   operator expects it. Dragging hands the camera to the viewer; it drifts back into the film later.
+   ========================================================================== */
+function createDirector({ camera, whale, element = null, calm = false }) {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const UP = V(0, 1, 0), CEILING = -1.5;
+  const wrap = t => ((t % LOOP_SECONDS) + LOOP_SECONDS) % LOOP_SECONDS;
+
+  /* ---------- the whale's own frame ---------- */
+
+  // World position of a point carried along the whale's track: metres ahead of its flippers, above its axis, to its right.
+  // The heading is averaged over a few metres so the camera does not feel the joints of the path.
+  const before = V(), after = V(), side = V();
+  function swim(t, ahead = 0, up = 0, right = 0, out = V()) {
+    const s = whaleS(t) + ahead;
+    pathPoint(s - 5, before); pathPoint(s + 5, after);
+    side.subVectors(after, before).setY(0).normalize().cross(UP);
+    return pathPoint(s, out).addScaledVector(side, right).addScaledVector(UP, up);
+  }
+
+  /* ---------- the shots ----------
+     k runs 0..1 through the take. eye = where the housing is, aim = what the operator looks at,
+     frame = where on screen that sits (-1..1), focus = the point held sharp.
+     home = where the shoal is staged, when it is not at SCHOOL_CENTER: the fish keep the whale company. */
+
+  const mix = (a, b, k) => a.clone().lerp(b, k);
+  const glide = k => lerp(k, k * k * k * (k * (k * 6 - 15) + 10), .6); // starts and ends softly but never quite stops
+  const during = (a, b, t) => smooth(a, b, t);
+
+  const shots = [
+    { // Sunlight on the shoal. Late in the take something large and pale appears in the blue behind it.
+      name: 'The shoal', start: 0, subject: 'shoal', fstop: 5.6, lens: () => 62,
+      eye: k => mix(V(7.6, -14.6, 8.6), V(4.6, -13.8, 12), k),
+      aim: k => mix(V(-1.5, -9.6, 0), V(-5, -10.8, -1), k),
+      frame: () => [.08, -.06], focus: k => V(0, -11, 3),
+    },
+    { // At the edge of the shoal as the whale comes through it: the curtain opens and the flipper sweeps past the lens.
+      name: 'Through the curtain', start: 16, subject: 'whale', fstop: 4, lens: k => lerp(60, 68, k),
+      eye: (k, t) => mix(V(8.4, -12.4, 8.1), V(11.6, -11.6, 7.7), k),
+      aim: (k, t) => mix(V(-3, -11.2, .5), swim(t, lerp(3.4, -3.5, during(27, 33.5, t)), .1), during(18, 25, t)),
+      frame: (k, t) => [lerp(-.05, -.12, k), -.02], focus: (k, t) => mix(V(3, -11, 3), swim(t, 2.6, 0, 1.2), during(20, 26, t)),
+    },
+    { // Near the surface, looking down: dark back over the deep, the shoal closing again behind it.
+      name: 'From above', start: 34, subject: 'whale', fstop: 5.6, lens: () => 66,
+      eye: (k, t) => mix(V(8.5, -2.5, 6.2), swim(47.5, -5.5, 5.3, 2.6), k),
+      aim: (k, t) => swim(t, lerp(-3.5, -1.5, k)),
+      frame: k => [lerp(.14, .02, k), lerp(.06, -.04, k)], focus: (k, t) => swim(t, 0, 1.4),
+    },
+    { // Eye level on the sunlit side: the eye, then the long white flipper, then the tail slides through.
+      name: 'Alongside', start: 48, subject: 'whale', home: swim(57, 16, -1, 13), fstop: 4, lens: k => lerp(56, 63, k),
+      eye: (k, t) => swim(t, lerp(6.2, -9.5, k), lerp(-.4, 1.3, k), -lerp(lerp(4.4, 5.6, k), 7.9, Math.sin(Math.PI * Math.pow(.97 * k + .03, .8)))),
+      aim: (k, t) => swim(t, lerp(2.4, -6.6, during(.1, 1, k)), lerp(-.3, .1, k), -.8),
+      frame: k => [lerp(-.06, .12, k), 0], focus: (k, t) => swim(t, lerp(2.6, -6, k), 0, -1.4),
+    },
+    { // Lying on the back far below: a silhouette crosses the sun in Snell's window.
+      name: 'Silhouette', start: 66, subject: 'whale', fstop: 8, lens: () => 72,
+      eye: (k, t) => mix(swim(74.6, -3.5, 0), swim(74.6, 6, 0), k).addScaledVector(SUN_DIR, -12.5),
+      aim: (k, t) => mix(swim(74.6, 1), swim(t, -2), .62),
+      frame: () => [0, -.05], focus: (k, t) => swim(t, -2),
+    },
+    { // Long lens inside the shoal. Focus travels from the near flanks to the ones behind.
+      name: 'Silver', start: 82, subject: 'shoal', fstop: 2, lens: k => lerp(17, 14.5, k),
+      eye: k => mix(V(9.6, -13.4, 8.4), V(7.4, -13, 10), k),
+      aim: k => mix(V(1.5, -10.4, 1.5), V(-.5, -10.2, 1), k),
+      frame: () => [0, 0], focus: (k, t, eye) => V(.5, -10.3, 1.2).sub(eye).normalize().multiplyScalar(lerp(3.7, 4.7, during(.3, .75, k))).add(eye),
+    },
+    { // Head on. It comes up out of the gloom, does not turn, and passes just over the camera.
+      name: 'Head on', start: 96, subject: 'whale', home: swim(106, -2, -1, 15), fstop: 4, lens: k => lerp(50, 72, during(.25, .75, k)),
+      eye: (k, t) => swim(108.6, lerp(-1.2, 1.2, k), -4.1, .9),
+      aim: (k, t, eye) => {
+        const back = swim(108.6, -6, 0, .9).sub(swim(108.6, 6, 0, .9)).setY(0).normalize();
+        const head = swim(t, 3.4, -.4), flat = Math.max(head.clone().sub(eye).dot(back), 0), rise = head.y - eye.y;
+        const a = Math.atan2(rise, Math.max(flat, .4)), b = lerp(.08, 1.12, during(97, 108, t)), pitch = -.04 * Math.log(Math.exp(-a / .04) + Math.exp(-b / .04)); // soft minimum: the tilt never snags
+        return eye.clone().addScaledVector(back, 10 * Math.cos(pitch)).addScaledVector(UP, 10 * Math.sin(pitch));
+      },
+      frame: k => [.05, lerp(.0, .1, during(.4, .8, k))], focus: (k, t, eye) => swim(t, lerp(4.4, -6, during(106, 113, t)), -.6),
+    },
+    { // A portrait on a longer lens from ahead and slightly below: jaw, throat, eye.
+      name: 'Portrait', start: 114, subject: 'whale', home: swim(124, 6, -2, -20), fstop: 2.8, lens: k => lerp(44, 38, k),
+      eye: (k, t) => swim(t, lerp(9.8, 3.0, k), lerp(-1.9, -.4, k), lerp(5.6, 5.2, k)),
+      aim: (k, t) => swim(t, lerp(2.6, 1.7, k), lerp(-.3, -.15, k), lerp(.7, 1.1, k)),
+      frame: k => [lerp(.1, .16, k), .02], focus: (k, t) => mix(swim(t, 1, -.5, 4), swim(t, 2.8, -.2, 1.3), during(.08, .3, k)),
+    },
+    { // Behind the flukes. The camera stops swimming first, and the whale leaves into the blue.
+      name: 'Into the blue', start: 134, subject: 'whale', home: swim(150, 22, -4, 7), fstop: 4, lens: k => lerp(64, 56, k),
+      eye: (k, t) => swim(t, -12.6 - 22 * Math.pow(during(.42, 1.25, k), 1.3), lerp(2.9, 2.2, k), lerp(-2.2, -1.2, k)),
+      aim: (k, t) => swim(t, lerp(-6.5, -3, k), 0),
+      frame: k => [lerp(.06, .14, k), lerp(-.08, .02, k)], focus: (k, t) => swim(t, -8.5, .3),
+    },
+  ];
+  const lair = SCHOOL_CENTER.clone();
+  shots.forEach((s, i) => { s.end = shots[i + 1]?.start ?? LOOP_SECONDS; s.home ??= lair; });
+  shots[0].dissolve = true;   // time has passed: the only cut in the film that dips through water colour
+  const DISSOLVE = calm ? 1.8 : 1.2;
+
+  const shotAt = t => shots.findLast(s => wrap(t) >= s.start);
+
+  /* ---------- the operator ---------- */
+
+  // Neutral buoyancy: a few slow, unrelated swells. Deterministic, so any film time can be reproduced.
+  const swell = (t, a, b, c, p) => .5 * Math.sin(t / a + p) + .33 * Math.sin(t / b + p * 2.3) + .17 * Math.sin(t / c + p * 4.1);
+  const buoyancy = calm ? .3 : 1;
+
+  const film = { position: V(), quaternion: new THREE.Quaternion(), fov: 60, focus: 10, fstop: 4 };
+  const rig = new THREE.PerspectiveCamera(), forward = V();
+
+  function operate(t) {
+    const shot = shotAt(t), at = wrap(t), k = glide((at - shot.start) / (shot.end - shot.start));
+    const long = clamp((62 - shot.lens(k, at)) / 35) * .6; // a long lens magnifies every tremor, so it is held stiller
+    const eye = shot.eye(k, at);
+    const aim = shot.aim(k, at, eye), focus = shot.focus(k, at, eye);
+    eye.x += .16 * buoyancy * swell(t, 2.9, 1.9, 1.3, 1); eye.y += .13 * buoyancy * swell(t, 2.3, 1.6, 1.1, 5); eye.z += .16 * buoyancy * swell(t, 3.1, 2.1, 1.4, 9);
+    keepClear(eye, at);
+
+    // Tall screens see less to the sides; open the lens so the animal still fits.
+    const open = clamp(1.6 / camera.aspect, 1, 1.7), tanV = Math.tan(shot.lens(k, at) * Math.PI / 360) * open, [x, y] = shot.frame(k, at);
+    rig.position.copy(eye); rig.up.copy(UP); rig.lookAt(aim);
+    rig.rotateY(Math.atan(x * tanV * camera.aspect) + .010 * buoyancy * (1 - long) * swell(t, 3.7, 2.3, 1.5, 2));
+    rig.rotateX(-Math.atan(y * tanV) + .008 * buoyancy * (1 - long) * swell(t, 3.3, 2.5, 1.7, 4));
+    rig.rotateZ(.016 * buoyancy * swell(t, 4.3, 3.1, 2.0, 7));
+    film.position.copy(eye); film.quaternion.copy(rig.quaternion);
+    film.fov = 2 * Math.atan(tanV) * 180 / Math.PI; film.fstop = shot.fstop;
+    film.focus = Math.max(focus.sub(eye).dot(forward.set(0, 0, -1).applyQuaternion(rig.quaternion)), .8);
+    return shot;
+  }
+
+  /* ---------- clearance ---------- */
+
+  // Keeps the housing out of the whale (its body follows the path from 5 m ahead of the flippers to 10 m behind) and under water.
+  const near = V(), push = V();
+  function keepClear(p, t, clearance = 2.7) {
+    const s = whaleS(t); let best = Infinity;
+    for (let x = -10; x <= 5; x += 1) { pathPoint(s + x, near); const d = near.distanceToSquared(p); if (d < best) { best = d; push.copy(near); } }
+    best = Math.sqrt(best);
+    if (best < clearance) p.addScaledVector(near.subVectors(p, push).normalize(), clearance - best);
+    p.y = Math.min(p.y, CEILING);
+  }
+
+  /* ---------- the viewer's hands ---------- */
+
+  const RETURN_AFTER = 8, RETURN_SECONDS = 4.5;
+  const free = { mix: 0, held: false, engaged: false, idle: 0, subject: 'whale', yaw: 0, pitch: 0, distance: 12, goalYaw: 0, goalPitch: 0, goalDistance: 12, spinYaw: 0, spinPitch: 0, veil: 0, leaving: false };
+  const reachOf = { whale: [7.5, 24], shoal: [9, 30] };
+  const centre = V(), offset = V(), userPosition = V(), userQuaternion = new THREE.Quaternion();
+  const centreOf = (subject, t, out) => subject === 'whale' ? swim(wrap(t), -2, 0, 0, out) : out.copy(SCHOOL_CENTER);
+  let now = 0, current = shots[0];
+
+  function takeOver() {
+    if (free.engaged && !free.leaving) return;
+    if (!free.engaged) {
+      free.subject = current.subject; centreOf(free.subject, now, centre); offset.subVectors(camera.position, centre);
+      const [min, max] = reachOf[free.subject];
+      free.yaw = free.goalYaw = Math.atan2(offset.x, offset.z); free.distance = offset.length(); free.goalDistance = clamp(free.distance, min, max);
+      free.pitch = free.goalPitch = Math.asin(clamp(offset.y / free.distance, -1, 1)); free.spinYaw = free.spinPitch = 0;
+    }
+    free.engaged = true; free.leaving = false;
+  }
+  function turn(dx, dy, dt) { // dx, dy in fractions of the screen height
+    takeOver(); free.idle = 0;
+    const yaw = -dx * 3.4, pitch = dy * 2.6;
+    free.goalYaw += yaw; free.goalPitch += pitch;
+    const w = 1 - Math.exp(-dt * 18); free.spinYaw = lerp(free.spinYaw, yaw / dt, w); free.spinPitch = lerp(free.spinPitch, pitch / dt, w);
+  }
+  function zoom(factor) { takeOver(); free.idle = 0; free.goalDistance = clamp(free.goalDistance * factor, ...reachOf[free.subject]); }
+  function release() { free.engaged = free.leaving = free.held = false; free.mix = free.veil = 0; }
+
+  if (element) {
+    const fingers = new Map(); let travelled = 0, spread = 0, lastMove = 0;
+    const gap = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    element.style.touchAction = 'none';
+    element.addEventListener('pointerdown', e => {
+      if (e.button) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); travelled = 0; lastMove = e.timeStamp;
+      try { element.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }
+      if (fingers.size === 2) spread = gap();
+    });
+    element.addEventListener('pointermove', e => {
+      const f = fingers.get(e.pointerId); if (!f) return;
+      const dx = (e.clientX - f.x) / fingers.size, dy = (e.clientY - f.y) / fingers.size;
+      f.x = e.clientX; f.y = e.clientY; travelled += Math.abs(dx) + Math.abs(dy);
+      if (travelled < 5) return;                                    // a tap is not a drag
+      free.held = true; turn(dx / element.clientHeight, dy / element.clientHeight, clamp((e.timeStamp - lastMove) / 1000, .004, .1)); lastMove = e.timeStamp;
+      if (fingers.size === 2) { const g = gap(); if (spread > 0 && g > 0) zoom(spread / g); spread = g; }
+    });
+    const lift = e => { fingers.delete(e.pointerId); if (fingers.size) return; free.held = false; if (e.timeStamp - lastMove > 90) free.spinYaw = free.spinPitch = 0; };
+    element.addEventListener('pointerup', lift); element.addEventListener('pointercancel', lift);
+    element.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 16 : 1), -120, 120) * .0014)); }, { passive: false });
+  }
+
+  function handOver(t, dt) {
+    free.idle = free.held ? 0 : free.idle + dt;
+    if (!free.held) {
+      free.goalYaw += free.spinYaw * dt; free.goalPitch += free.spinPitch * dt;
+      const slow = Math.exp(-dt * 2.4); free.spinYaw *= slow; free.spinPitch *= slow;
+    }
+    free.goalPitch = clamp(free.goalPitch, -1.25, 1.2);
+    const follow = 1 - Math.exp(-dt * 7);
+    free.yaw += (free.goalYaw - free.yaw) * follow; free.pitch += (free.goalPitch - free.pitch) * follow; free.distance += (free.goalDistance - free.distance) * follow * .6;
+
+    centreOf(free.subject, t, centre);
+    userPosition.set(Math.sin(free.yaw) * Math.cos(free.pitch), Math.sin(free.pitch), Math.cos(free.yaw) * Math.cos(free.pitch)).multiplyScalar(free.distance).add(centre);
+    keepClear(userPosition, wrap(t));
+    rig.position.copy(userPosition); rig.up.copy(UP); rig.lookAt(centre); userQuaternion.copy(rig.quaternion);
+
+    if (free.idle > RETURN_AFTER) free.leaving = true;
+    const far = film.position.distanceTo(userPosition) > 26;        // too far to swim back: dissolve instead
+    if (free.leaving && far) { free.veil = Math.min(free.veil + dt / .7, 1); if (free.veil === 1) { free.mix = 0; free.engaged = free.leaving = false; } }
+    else free.mix = clamp(free.mix + (free.leaving ? -dt / RETURN_SECONDS : dt / 1.1));
+    if (free.leaving && free.mix === 0) free.engaged = free.leaving = false;
+  }
+
+  // Both cameras circle the same centre, so the way back goes around the animal and not through it.
+  const fromFilm = V(), fromUser = V(), arc = new THREE.Quaternion(), still = new THREE.Quaternion();
+  function blend(m, t) {
+    fromFilm.subVectors(film.position, centre); fromUser.subVectors(userPosition, centre);
+    const a = fromFilm.length(), b = fromUser.length();
+    arc.setFromUnitVectors(fromFilm.normalize(), fromUser.normalize());
+    camera.position.copy(fromFilm).applyQuaternion(still.identity().slerp(arc, m)).multiplyScalar(lerp(a, b, m)).add(centre);
+    keepClear(camera.position, wrap(t));
+    camera.quaternion.slerpQuaternions(film.quaternion, userQuaternion, m);
+    director.focus = lerp(film.focus, Math.max(b - 1.5, 2), m); director.fstop = lerp(film.fstop, 5.6, m); camera.fov = lerp(film.fov, 58, m);
+  }
+
+  const director = {
+    shots, shotAt, release,
+    focus: 10, fstop: 4,
+    dip: 0,                       // 0..1, how far the picture has dissolved into water colour
+    get exploring() { return free.engaged; },
+
+    // t = film time; dt = real time since the last frame (the viewer can still look around while the film is paused).
+    update(t, dt = 0) {
+      const shot = operate(t);
+      if (shot !== current) { if (free.leaving) release(); current = shot; } // a cut during the way back simply is the way back
+      now = t;
+      if (free.engaged) handOver(t, dt); else free.veil = Math.max(free.veil - dt / .9, 0);
+
+      if (free.engaged) blend(free.mix * free.mix * (3 - 2 * free.mix), t);
+      else { camera.position.copy(film.position); camera.quaternion.copy(film.quaternion); camera.fov = film.fov; director.focus = film.focus; director.fstop = film.fstop; }
+
+      const at = wrap(t), edge = shot.dissolve ? at - shot.start : shot.end === LOOP_SECONDS ? LOOP_SECONDS - at : Infinity;
+      director.dip = Math.max(smooth(0, 1, free.veil), free.engaged ? 0 : 1 - smooth(0, DISSOLVE, edge));
+      camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    },
+  };
+  return director;
+}
+
+/* ============================================================================
+   POST — one physical camera behind a dome port, not a stack of effects.
+   scene (HDR, MSAA) + sun shafts -> depth of field -> glare -> exposure -> film curve -> grade -> grain -> sRGB
+   ========================================================================== */
+const POST_LENS_GLSL = /* glsl */`
+  uniform float uAspect;
+  float cornerDistance2(vec2 uv){ vec2 p = (uv*2.-1.)*vec2(uAspect,1.); return dot(p,p)/(uAspect*uAspect+1.); } // 0 centre .. 1 corner
+`;
+
+// Adds the shafts and stores the signed circle of confusion (radius in pixels, negative = in front of focus) in alpha.
+const POST_COMPOSE_FRAG = POST_LENS_GLSL + /* glsl */`
+  uniform sampler2D tScene, tDepth, tRays;
+  uniform vec2 uNearFar;
+  uniform float uFocus, uBlurInfinity, uCornerBlur, uMaxBlur;
+  in vec2 vUv; out vec4 o;
+
+  float viewDepth(vec2 uv){ float d = textureLod(tDepth,uv,0.).r; return uNearFar.x*uNearFar.y/(uNearFar.y-d*(uNearFar.y-uNearFar.x)); }
+
+  void main(){
+    float z = viewDepth(vUv), r2 = cornerDistance2(vUv);
+    vec3 c = max(textureLod(tScene,vUv,0.).rgb + textureLod(tRays,vUv,0.).rgb, 0.);
+    float blur = uBlurInfinity*(z-uFocus)/z;
+    blur += (blur<0. ? -1. : 1.)*uCornerBlur*r2*r2;                 // a dome port never holds the corners
+    o = vec4(min(c,vec3(80.)), clamp(blur,-uMaxBlur,uMaxBlur));
+  }`;
+
+const POST_HALF_FRAG = /* glsl */`
+  uniform sampler2D tFull;
+  in vec2 vUv; out vec4 o;
+  void main(){
+    ivec2 p = ivec2(gl_FragCoord.xy)*2, top = textureSize(tFull,0)-1;
+    vec3 sum = vec3(0.); float total = 0., nearest = 0., farthest = 0.;
+    for(int i=0;i<4;i++){
+      vec4 s = texelFetch(tFull, min(p+ivec2(i&1,i>>1),top), 0);
+      float w = 1./(1.+max(s.r,max(s.g,s.b)));                      // tames single-pixel glints that would flicker once blurred
+      sum += s.rgb*w; total += w; nearest = min(nearest,s.a); farthest = max(farthest,s.a);
+    }
+    o = vec4(sum/total, .5*(-nearest>farthest ? nearest : farthest)); // blur radius now in half-res pixels
+  }`;
+
+// Largest blur in each 8x8 block, then spread to the neighbours it can reach: tells the gather how far to look, usually nowhere.
+const POST_TILE_FRAG = /* glsl */`
+  uniform sampler2D tHalf;
+  out vec4 o;
+  void main(){
+    ivec2 p = ivec2(gl_FragCoord.xy)*8, top = textureSize(tHalf,0)-1; float m = 0.;
+    for(int i=0;i<16;i++) m = max(m, abs(texelFetch(tHalf, min(p+ivec2(i%4,i/4)*2+1,top), 0).a));
+    o = vec4(m);
+  }`;
+const POST_SPREAD_FRAG = /* glsl */`
+  uniform sampler2D tTile;
+  out vec4 o;
+  void main(){
+    ivec2 p = ivec2(gl_FragCoord.xy), top = textureSize(tTile,0)-1; float m = 0.;
+    for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
+      float reach = max(float(max(abs(x),abs(y)))-1.,0.)*8.;        // pixels between this block and that one
+      float r = texelFetch(tTile, clamp(p+ivec2(x,y),ivec2(0),top), 0).r;
+      if(r>reach) m = max(m,r);
+    }
+    o = vec4(m);
+  }`;
+
+// Round bokeh, near and far in one gather: each neighbour contributes if its own disc is wide enough to reach this pixel.
+const POST_BOKEH_FRAG = /* glsl */`
+  uniform sampler2D tHalf, tTile;
+  in vec2 vUv; out vec4 o;
+  void main(){
+    vec4 c = textureLod(tHalf,vUv,0.);
+    float reach = textureLod(tTile,vUv,0.).r;
+    if(reach<.3){ o = vec4(c.rgb,0.); return; }
+    vec2 px = 1./vec2(textureSize(tHalf,0));
+    vec3 sum = c.rgb; float total = 1., inFront = 0.;
+    for(int i=1;i<=BOKEH_TAPS;i++){
+      float r = sqrt(float(i)/float(BOKEH_TAPS))*reach, a = float(i)*2.39996323;
+      vec4 s = textureLod(tHalf, vUv+vec2(cos(a),sin(a))*r*px, 0.);
+      float disc = abs(s.a);
+      if(s.a>c.a) disc = min(disc,abs(c.a)*2.);                     // things behind must not smear over a sharp edge in front
+      float hit = smoothstep(r-.7,r+.7,disc);
+      sum += mix(sum/total,s.rgb,hit); total += 1.;
+      if(s.a<-.4) inFront += hit;
+    }
+    float own = smoothstep(.3,1.1,abs(c.a)), veil = clamp(inFront/float(BOKEH_TAPS)*2.2,0.,1.);
+    o = vec4(sum/total, max(own,veil));
+  }`;
+
+const POST_DOWN_FRAG = /* glsl */`
+  uniform sampler2D tSrc;
+  in vec2 vUv; out vec4 o;
+  void main(){
+    vec2 d = 1./vec2(textureSize(tSrc,0));
+    #define S(x,y) textureLod(tSrc,vUv+vec2(x,y)*d,0.).rgb
+    vec3 inner = S(-1,-1)+S(1,-1)+S(-1,1)+S(1,1);
+    vec3 cross_ = S(-2,0)+S(2,0)+S(0,-2)+S(0,2), corner = S(-2,-2)+S(2,-2)+S(-2,2)+S(2,2);
+    o = vec4(S(0,0)*.125+inner*.125+cross_*.0625+corner*.03125, 1.);
+  }`;
+const POST_UP_FRAG = /* glsl */`
+  uniform sampler2D tSrc, tWide;
+  uniform float uSpread;
+  in vec2 vUv; out vec4 o;
+  void main(){
+    vec2 d = 1./vec2(textureSize(tWide,0));
+    #define W(x,y) textureLod(tWide,vUv+vec2(x,y)*d,0.).rgb
+    vec3 wide = W(0,0)*.25+(W(-1,0)+W(1,0)+W(0,-1)+W(0,1))*.125+(W(-1,-1)+W(1,-1)+W(-1,1)+W(1,1))*.0625;
+    o = vec4(mix(textureLod(tSrc,vUv,0.).rgb,wide,uSpread),1.);
+  }`;
+
+const POST_FINISH_FRAG = POST_LENS_GLSL + NOISE_GLSL + /* glsl */`
+  uniform sampler2D tFull, tBokeh, tGlare, tGrain;
+  uniform float uExposure, uDip, uFringe, uFrame, uGrain;
+  in vec2 vUv; out vec4 o;
+
+  vec3 photo(vec2 uv){
+    vec2 d = .6/vec2(textureSize(tBokeh,0));
+    vec4 soft = .25*(textureLod(tBokeh,uv+d,0.)+textureLod(tBokeh,uv-d,0.)+textureLod(tBokeh,uv+vec2(d.x,-d.y),0.)+textureLod(tBokeh,uv+vec2(-d.x,d.y),0.));
+    return mix(textureLod(tFull,uv,0.).rgb, soft.rgb, soft.a);
+  }
+
+  // AgX-style film curve (after Troy Sobotka): compress in a wider gamut and in stops, so bright blue water
+  // rolls off toward a paler blue instead of clipping to neon cyan.
+  const mat3 INTO_FILM = mat3( .544814744, .140416948, .088826398,   .373787958, .754137554, .178871097,   .081384398, .105433467, .732250869 );
+  const mat3 FROM_FILM = mat3( 1.96489, -.299313, -.164352,   -.855988, 1.32639, -.238183,   -.108839, -.0270836, 1.40266 );
+  vec3 filmCurve(vec3 c){
+    vec3 x = clamp((log2(max(INTO_FILM*c,1e-10))+12.47393)/16.5, 0., 1.), x2 = x*x, x4 = x2*x2;
+    return 15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+.4298*x2+.1191*x-.00232;
+  }
+
+  void main(){
+    float r2 = cornerDistance2(vUv);
+    vec2 fringe = (vUv-.5)*r2*uFringe;
+    vec3 c = photo(vUv);
+    if(r2>.12){ c.r = photo(vUv+fringe).r; c.b = photo(vUv-fringe).b; }
+
+    // Threshold-free glare: every lens scatters a few percent of all light. Red scatters a touch wider, which reads
+    // as halation around the sun and nowhere else.
+    c = mix(c, textureLod(tGlare,vUv,0.).rgb, vec3(.070,.052,.046));
+    float falloff = 1.+.20*r2; c *= 1.22*uExposure/(falloff*falloff);
+
+    vec3 f = filmCurve(c);
+    f = pow(max(f,0.),vec3(1.62));                                  // print contrast
+    float y = dot(f,vec3(.2126,.7152,.0722));
+    f = max(mix(vec3(y),f,1.12),0.);
+    c = FROM_FILM*pow(f,vec3(2.2));                                 // linear display light
+
+    // The operator's white balance and black point: lift the veil of water a little and give grey skin back some red.
+    float l0 = dot(max(c,0.),vec3(.2126,.7152,.0722));
+    vec3 veil = vec3(0.,.007,.026); c = max(c,0.); c = c*c/(c+veil+1e-6)*mix(vec3(1.,1.12,1.14),vec3(1.),smoothstep(.20,.60,l0));
+    c.r += .16*l0*(1.-smoothstep(0.,.25,c.r));
+
+    // Grade: shadows lean into deep blue, highlights a hair warm so white flippers read as white.
+    float l = dot(c,vec3(.2126,.7152,.0722));
+    c += vec3(.0010,.0004,.0030)*exp(-l*16.);
+    c *= mix(vec3(1.),vec3(1.035,1.,.955),smoothstep(.22,.85,l));
+    c = mix(max(c,0.),vec3(.0035,.030,.072),uDip);                  // dissolve through water colour
+
+    c = min(c,1.);
+    c = mix(12.92*c, 1.055*pow(max(c,vec3(.0031308)),vec3(1./2.4))-.055, step(.0031308,c));
+
+    // Grain peaks in the lower mid-tones. The extra +-1 code value of triangular noise removes the last banding.
+    float code = dot(c,vec3(.299,.587,.114));
+    vec2 shift = hash22(vec2(uFrame,uFrame*1.7+3.));
+    vec3 g = textureLod(tGrain,(gl_FragCoord.xy+floor(shift*256.))/256.,0.).rgb*2.-1.;
+    c += mix(vec3(g.r),g,.25)*uGrain*(.35+2.6*code*(1.-code)*(1.-code));
+    c += (hash12(gl_FragCoord.xy+shift*517.)+hash12(gl_FragCoord.yx+shift*911.+7.)-1.)/255.;
+    o = vec4(c,1.);
+  }`;
+
+// Fine soft-edged grain, precomputed: three independent channels of slightly blurred gaussian noise.
+function postGrainTexture() {
+  const N = 256, rnd = mulberry(1947), raw = new Float32Array(N * N * 3), data = new Uint8Array(N * N * 4);
+  for (let i = 0; i < raw.length; i++) raw[i] = (rnd() + rnd() + rnd() + rnd() - 2) * .87;
+  const at = (x, y, c) => raw[(((y + N) % N) * N + (x + N) % N) * 3 + c];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (let c = 0; c < 4; c++) {
+    const v = c === 3 ? 1 : .62 * at(x, y, c) + .22 * (at(x - 1, y, c) + at(x + 1, y, c) + at(x, y - 1, c) + at(x, y + 1, c));
+    data[(y * N + x) * 4 + c] = clamp(v * .5 + .5) * 255;
+  }
+  const t = new THREE.DataTexture(data, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true;
+  return t;
+}
+
+// The light meter: the water model evaluated on the CPU for a few rays across the frame. No readback, no flicker,
+// and it anticipates the bright window overhead just as an operator riding the iris would.
+function createPostMeter() {
+  const dir = new THREE.Vector3(), lum = v => .2126 * v[0] + .7152 * v[1] + .0722 * v[2];
+  const C = U.uC.value.toArray(), K = U.uK.value.toArray(), S = U.uScat.value.toArray(), SKY = U.uSkyE.value.toArray(), SUN = U.uSunE.value.toArray();
+  const radiance = (y0, d) => {
+    const mu = d.dot(SUN_DIR), hg = (1 - .6084) / Math.pow(Math.max(1.6084 - 1.56 * mu, 1e-4), 1.5);
+    const phase = lerp(.13, .95, Math.pow(.5 + .5 * d.y, 1.7)) + .035 * hg;
+    const toSurface = d.y > .001 ? Math.min(-y0 / d.y, 500) : 500, open = smooth(.6, .74, d.y);
+    return lum([0, 1, 2].map(i => {
+      const a = Math.max(C[i] - K[i] * d.y, .004);
+      const water = S[i] * Math.exp(K[i] * y0) * phase * (1 - Math.exp(-a * toSurface)) / a;
+      return water + open * (SKY[i] / Math.PI + SUN[i] * Math.pow(Math.max(mu, 0), 24)) * Math.exp(-C[i] * toSurface);
+    }));
+  };
+  return camera => {
+    const tanV = Math.tan(camera.fov * Math.PI / 360), y0 = Math.min(camera.position.y, 0); let sum = 0, total = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -2; i <= 2; i++) {
+      const w = 1 / (1 + .35 * i * i + .5 * j * j);
+      dir.set(i * .4 * tanV * camera.aspect, j * .66 * tanV, -1).normalize().applyQuaternion(camera.quaternion);
+      sum += Math.sqrt(radiance(y0, dir)) * w; total += w;
+    }
+    return (sum / total) ** 2;
+  };
+}
+
+function createPost({ renderer, quality }) {
+  const target = makeRT(4, 4, { samples: quality.msaa, depthBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  target.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+  const full = makeRT(4, 4), half = makeRT(2, 2), bokeh = makeRT(2, 2);
+  const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+  const tile = makeRT(1, 1, nearest), reach = makeRT(1, 1);
+  const GLARE_LEVELS = 6, down = [], up = [];
+  for (let i = 0; i < GLARE_LEVELS; i++) { down.push(makeRT(1, 1)); if (i < GLARE_LEVELS - 1) up.push(makeRT(1, 1)); }
+
+  const u = v => ({ value: v }), aspect = u(1);
+  const noRays = new THREE.DataTexture(new Uint8Array(4), 1, 1); noRays.needsUpdate = true;
+  const compose = new FullscreenPass(POST_COMPOSE_FRAG, { tScene: u(target.texture), tDepth: u(target.depthTexture), tRays: u(noRays), uNearFar: u(new THREE.Vector2()),
+    uFocus: u(10), uBlurInfinity: u(0), uCornerBlur: u(0), uMaxBlur: u(1), uAspect: aspect });
+  const halve = new FullscreenPass(POST_HALF_FRAG, { tFull: u(full.texture) });
+  const tiles = new FullscreenPass(POST_TILE_FRAG, { tHalf: u(half.texture) });
+  const spread = new FullscreenPass(POST_SPREAD_FRAG, { tTile: u(tile.texture) });
+  const gather = new FullscreenPass(POST_BOKEH_FRAG, { tHalf: u(half.texture), tTile: u(reach.texture) }, { defines: { BOKEH_TAPS: quality.msaa > 2 ? 56 : 32 } });
+  const shrink = new FullscreenPass(POST_DOWN_FRAG, { tSrc: u(null) });
+  const widen = new FullscreenPass(POST_UP_FRAG, { tSrc: u(null), tWide: u(null), uSpread: u(.62) });
+  const finish = new FullscreenPass(POST_FINISH_FRAG, { tFull: u(full.texture), tBokeh: u(bokeh.texture), tGlare: u(up[0].texture), tGrain: u(postGrainTexture()),
+    uExposure: u(1), uDip: u(0), uFringe: u(0), uFrame: u(0), uGrain: u(.020), uAspect: aspect });
+
+  const meter = createPostMeter(), lastPosition = new THREE.Vector3(1e6, 0, 0), lastView = new THREE.Quaternion();
+  let height = 4, exposure = 1, lastT = -1;
+
+  function setSize(w, h) {
+    height = h; aspect.value = w / h;
+    const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2);
+    target.setSize(w, h); full.setSize(w, h); half.setSize(hw, hh); bokeh.setSize(hw, hh);
+    tile.setSize(Math.ceil(hw / 8), Math.ceil(hh / 8)); reach.setSize(Math.ceil(hw / 8), Math.ceil(hh / 8));
+    for (let i = 0, x = hw, y = hh; i < GLARE_LEVELS; i++) { x = Math.max(x >> 1, 1); y = Math.max(y >> 1, 1); down[i].setSize(x, y); up[i]?.setSize(x, y); }
+    compose.uniforms.uCornerBlur.value = h * .0011; compose.uniforms.uMaxBlur.value = h * .026; finish.uniforms.uFringe.value = 1.6 / h;
+  }
+
+  // Exposure chases the meter with the lag of a real camera; a cut or a seek starts already settled.
+  // Only 60 % of the change is compensated, so looking down still feels darker than looking up.
+  function expose(camera, t) {
+    const wanted = 2.3 * Math.pow(.085 / meter(camera), .5), dt = t - lastT;
+    const cut = dt < 0 || dt > .5 || camera.position.distanceTo(lastPosition) > 1.5 || camera.quaternion.angleTo(lastView) > .35;
+    exposure = cut ? wanted : exposure * Math.pow(wanted / exposure, 1 - Math.exp(-dt / 1.4));
+    lastT = t; lastPosition.copy(camera.position); lastView.copy(camera.quaternion);
+    return exposure;
+  }
+
+  function render({ camera, rays, focus = 10, fstop = 4, dip = 0, t = 0 }) {
+    // Thin lens in front of a 24 mm high sensor: blur radius of infinity, in pixels.
+    const f = .012 / Math.tan(camera.fov * Math.PI / 360), c = compose.uniforms;
+    c.uBlurInfinity.value = .5 * f * f / (fstop * Math.max(focus - f, .1)) / .024 * height;
+    c.uFocus.value = focus; c.uNearFar.value.set(camera.near, camera.far); c.tRays.value = rays || noRays;
+    compose.render(renderer, full);
+    halve.render(renderer, half);
+    tiles.render(renderer, tile); spread.render(renderer, reach); gather.render(renderer, bokeh);
+
+    let src = half;
+    for (const level of down) { shrink.uniforms.tSrc.value = src.texture; shrink.render(renderer, level); src = level; }
+    for (let i = GLARE_LEVELS - 2; i >= 0; i--) { widen.uniforms.tSrc.value = down[i].texture; widen.uniforms.tWide.value = src.texture; widen.render(renderer, up[i]); src = up[i]; }
+
+    const e = finish.uniforms;
+    e.uExposure.value = expose(camera, t); e.uDip.value = dip; e.uFrame.value = Math.floor(t * 24) % 4096; // grain changes at film rate
+    finish.render(renderer, null);
+  }
+  return { target, setSize, render };
+}
+
+/* ============================================================================
+   FILM — builds the scene, runs the clock and the main loop, listens to the viewer.
+   ========================================================================== */
+const ui = Object.fromEntries(['film', 'step', 'bar', 'species', 'pause', 'next', 'full'].map(id => [id, document.getElementById(id)]));
+const params = new URLSearchParams(location.search);
+
+// Shows a message in place of the film and never returns to the caller.
+const giveUp = message => new Promise(() => { document.body.className = 'failed'; ui.step.textContent = message; });
+const NEEDS_WEBGL = 'This film needs WebGL 2 with floating-point textures, which this browser or graphics driver does not offer. A current version of Chrome, Edge, Firefox or Safari should play it.';
+
+// A first guess from what the browser reveals; the resolution governor corrects it while the film runs.
+function guessQuality(gl) {
+  if (QUALITY[params.get('q')]) return params.get('q');
+  const info = gl.getExtension('WEBGL_debug_renderer_info'), gpu = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return 'low';
+  if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900) return /apple|adreno.* [789]\d\d|immortalis|xclipse/i.test(gpu) ? 'medium' : 'low';
+  if (/or similar/i.test(gpu) && /gtx 980|r9 200|apple m1/i.test(gpu)) return 'high';                    // Firefox names a stand-in for every fast card
+  if (/radeon(\(tm\))? (\d{3}m|graphics|vega)/i.test(gpu)) return 'medium';                            // built into the processor
+  if (/rtx|\brx \d{4}|apple m\d|radeon pro|gtx 1[06]|quadro|\barc\b/i.test(gpu)) return 'high';
+  if (/intel|iris|uhd|vega|mali|adreno|gtx [4-9]\d\d\b|mx\d{3}/i.test(gpu)) return 'medium';
+  return devicePixelRatio * screen.width > 1600 ? 'high' : 'medium';
+}
+
+async function showFilm() {
+  let renderer = null;
+  try { renderer = new THREE.WebGLRenderer({ canvas: ui.film, antialias: false, depth: false, powerPreference: 'high-performance' }); } catch { /* reported below */ }
+  if (!renderer?.extensions.has('EXT_color_buffer_float')) return giveUp(NEEDS_WEBGL);
+  renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // post does both
+  renderer.info.autoReset = false;
+  const tier = guessQuality(renderer.getContext()), quality = QUALITY[tier];
+
+  // A driver reset takes every baked texture with it, so start over, one tier lighter in case the load was the cause.
+  ui.film.addEventListener('webglcontextlost', e => { e.preventDefault(); renderer.setAnimationLoop(null); giveUp('The graphics driver was reset. The film restarts as soon as it is back.'); });
+  ui.film.addEventListener('webglcontextrestored', () => {
+    const tiers = Object.keys(QUALITY), lighter = tiers[tiers.indexOf(tier) - 1];
+    if (lighter) { params.set('q', lighter); location.search = params; } else giveUp('The graphics driver was reset. Reload the page to try again.');
+  });
+
+  /* ---------- building, with real progress ---------- */
+
+  let done = 0; const STEPS = 5;
+  const painted = () => new Promise(resolve => { requestAnimationFrame(() => setTimeout(resolve)); setTimeout(resolve, 120); }); // the timer covers hidden tabs
+  async function build(label, make) {
+    ui.step.textContent = label; await painted();
+    const made = await make();
+    ui.bar.firstElementChild.style.transform = `scaleX(${++done / STEPS})`; ui.bar.setAttribute('aria-valuenow', Math.round(done / STEPS * 100));
+    return made;
+  }
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, 16 / 9, .1, 600);
+  const ocean = await build('Filling the sea', () => createOcean({ renderer, quality }));
+  const whale = await build('Shaping the whale', () => createWhale({ renderer, quality }));
+  const fish = await build('Gathering the shoal', () => createFish({ renderer, quality, whaleSpheres: whale.spheres }));
+  scene.add(ocean.group, whale.group, fish.group);
+  const director = createDirector({ camera, whale, element: ui.film, calm: matchMedia('(prefers-reduced-motion: reduce)').matches });
+  const post = createPost({ renderer, quality });
+
+  /* ---------- picture size ---------- */
+
+  // The governor trades resolution for frame rate. A size that proved too slow becomes a ceiling it never tries again,
+  // so it settles instead of oscillating. pace = the display's own frame time in ms: nothing can be faster than that.
+  const governor = { scale: 1, ceiling: 1, seconds: 0, frames: 0, slow: 0, quick: 0, pace: 16.7, trail: [] };
+  const size = new THREE.Vector2();
+  function fit() {
+    const w = Math.max(innerWidth, 1), h = Math.max(innerHeight, 1);
+    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(quality.maxPixels / (w * h))) * governor.scale;
+    renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); renderer.getDrawingBufferSize(size);
+    post.setSize(size.x, size.y); camera.aspect = w / h; camera.updateProjectionMatrix(); stale = true;
+  }
+  function govern(dt) {
+    const g = governor; g.seconds += dt; g.frames++;
+    if (g.seconds < 1.5) return;
+    const ms = g.seconds / g.frames * 1000; g.seconds = g.frames = 0;
+    g.slow = ms > Math.max(19.5, g.pace * 1.15) ? g.slow + 1 : 0; g.quick = ms < Math.max(17.4, g.pace * 1.04) ? g.quick + 1 : 0;
+    if (g.slow < 2 || g.scale <= .5) return;
+    g.slow = 0;
+    const earlier = g.trail.at(-2);
+    if (earlier && ms > earlier.ms * .9) { // two steps down bought nothing: pixels are not what holds this machine back
+      Object.assign(g, { scale: earlier.scale, ceiling: earlier.scale, pace: ms, trail: [] });
+    } else {
+      g.trail.push({ ms, scale: g.scale }); g.ceiling = g.scale * .95; g.scale = Math.max(.5, g.scale * (ms > 30 ? .8 : .9));
+    }
+    fit();
+  }
+  // Going back up waits for a cut, where a change in sharpness goes unseen.
+  function recover() {
+    if (governor.quick < 8 || governor.scale >= governor.ceiling) return;
+    governor.scale = Math.min(governor.scale * 1.06, governor.ceiling); governor.quick = 0; fit();
+  }
+  // Median time between empty frames, before the film loads the GPU.
+  async function displayPace() {
+    const beats = []; let last = 0;
+    await new Promise(resolve => {
+      setTimeout(resolve, 700);                                // hidden tabs get no frames at all
+      const beat = now => { if (last) beats.push(now - last); last = now; beats.length < 12 ? requestAnimationFrame(beat) : resolve(); };
+      requestAnimationFrame(beat);
+    });
+    return beats.length < 6 ? 16.7 : beats.sort((a, b) => a - b)[beats.length >> 1];
+  }
+
+  /* ---------- one frame ---------- */
+
+  let t = 0, paused = false, staged = null, stale = true;       // stale: the picture must be redrawn even while paused
+  // dt = film seconds, 0 while paused; real = seconds since the last frame, which the viewer's hands keep using.
+  function advance(dt, real = dt) {
+    t += dt;
+    director.update(t, real); whale.update(t, dt); stage(); ocean.update(t, dt, camera); ocean.renderShadow(whale); fish.update(filmTime(), dt, camera);
+  }
+  // The shoal runs on looped time like whale and camera, so every loop is staged alike. Water and snow never repeat.
+  const filmTime = () => t % LOOP_SECONDS;
+  // On a cut the shoal may move to where the next shot wants it. Never while the viewer is looking around.
+  function stage(always = false) {
+    const shot = director.shotAt(t); if (shot === staged && !always) return;
+    staged = shot; recover();
+    if (!always && (director.exploring || SCHOOL_CENTER.equals(shot.home))) return;
+    SCHOOL_CENTER.copy(shot.home); fish.reset(filmTime());
+  }
+  function draw() {
+    renderer.info.reset();
+    renderer.setRenderTarget(post.target); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, camera); renderer.setRenderTarget(null);
+    const rays = ocean.renderRays(camera, post.target.depthTexture, size.x, size.y);
+    post.render({ camera, rays, focus: director.focus, fstop: director.fstop, dip: director.dip, t });
+    captions();
+  }
+  function seek(to) {
+    t = to; director.release(); director.update(t); whale.update(t, 0); stage(true); stale = true;
+  }
+  // The species is named once per loop, as the whale first passes close.
+  function captions() {
+    const at = t % LOOP_SECONDS, shown = (smooth(26, 27.4, at) * (1 - smooth(32, 33.2, at))).toFixed(2);
+    if (ui.species.style.opacity !== shown) ui.species.style.opacity = shown;
+  }
+
+  /* ---------- the viewer ---------- */
+
+  let nap = 0;
+  const wake = (seconds = 3) => { document.body.classList.add('awake'); clearTimeout(nap); nap = setTimeout(() => document.body.classList.remove('awake'), seconds * 1000); };
+  function pause(on = !paused) {
+    paused = on; stale = true; document.body.classList.toggle('paused', on); ui.pause.setAttribute('aria-label', on ? 'Play' : 'Pause');
+  }
+  function jump(step) {
+    const { shots } = director, i = shots.indexOf(director.shotAt(t)) + step, n = shots.length;
+    const to = (Math.floor(t / LOOP_SECONDS) + Math.floor(i / n)) * LOOP_SECONDS + shots[(i + n) % n].start;
+    seek(to < 0 ? to + LOOP_SECONDS : to);
+  }
+  async function fullscreen() {
+    try { await (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()); } catch { ui.full.hidden = true; } // refused inside some frames
+  }
+  ui.pause.onclick = () => pause(); ui.next.onclick = () => jump(1); ui.full.onclick = fullscreen; ui.full.hidden = !document.fullscreenEnabled;
+  const keys = { ' ': () => pause(), ArrowRight: () => jump(1), ArrowLeft: () => jump(-1), f: fullscreen, h: () => document.body.classList.toggle('bare') };
+  addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.key === ' ' && e.target.closest?.('button'))) return; // a focused button already acts on Space
+    const act = keys[e.key.length > 1 ? e.key : e.key.toLowerCase()]; if (!act) return;
+    e.preventDefault(); if (!e.repeat) act(); wake();
+  });
+  addEventListener('pointermove', () => wake()); addEventListener('pointerdown', () => wake());
+  addEventListener('resize', fit);
+
+  /* ---------- light, camera, action ---------- */
+
+  await build('Letting the light in', async () => {
+    fit(); await compilePending(renderer); seek(Math.max(+params.get('t') || 0, 0));
+    if (!renderer.extensions.has('KHR_parallel_shader_compile')) return; // then the first frame compiles, one shader after the other
+    renderer.setRenderTarget(post.target); await renderer.compileAsync(scene, camera); renderer.setRenderTarget(null);
+  });
+  await build('Rolling', () => { advance(1 / 60); draw(); });
+
+  governor.pace = await displayPace();
+  let before = 0;
+  const roll = now => {
+    if (now - before < 9.5) return;                            // 60 to 100 frames a second are plenty: 120 and 144 Hz displays show every other one
+    const gap = (now - before) / 1000, real = gap > 0 && gap < .25 ? gap : 1 / 60; before = now; // after a hidden tab the film resumes where it was
+    if (paused && !director.exploring && !stale) return;
+    if (gap < .25 && !paused) govern(gap);                     // before drawing: resizing clears the canvas
+    advance(paused ? 0 : real, real); draw(); stale = false;
+  };
+  // For automated stills: stops the clock and renders exactly one finished frame at film time to, after playing lead seconds up to it.
+  window.__test = {
+    ready: Promise.resolve(),
+    seek: async (to, lead = 1 / 30) => {
+      renderer.setAnimationLoop(null); document.body.className = 'ready playing bare'; document.getElementById('curtain').style.transition = 'none';
+      seek(Math.max(to - lead, 0)); while (to - t > 1 / 30) advance(1 / 30); advance(to - t); draw();
+    },
+  };
+  document.body.classList.add('ready');
+  setTimeout(() => { document.body.classList.add('playing'); wake(8); }, 1200);
+  renderer.setAnimationLoop(roll);
+}
+showFilm();
+</script>
+</body>
+</html>
